@@ -156,3 +156,79 @@ def test_github_cli_budget(monkeypatch, capsys):
     mock_requests(monkeypatch, Response(status=302, Location=TARGET), Response(sample()))
     assert main(["github", URL, "--max-download-bytes", "1"]) == 2
     assert "download_size_limit" in capsys.readouterr().out
+
+
+def test_tls_uses_validated_address_and_original_hostname(monkeypatch):
+    events = []
+
+    def resolve(name, port, **kwargs):
+        events.append(("dns", name))
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("1.1.1.1", port))]
+
+    class FakeSocket:
+        def __init__(self, *args):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def settimeout(self, seconds):
+            assert 0 < seconds <= 8
+
+        def connect(self, address):
+            events.append(("connect", address))
+
+    def handshake(sock, server_hostname):
+        events.append(("tls", server_hostname))
+
+    client = gh.PublicHTTPS(gh.CODELOAD, monotonic() + 10)
+    assert client.tls.check_hostname and client.tls.verify_mode == gh.ssl.CERT_REQUIRED
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    monkeypatch.setattr(socket, "socket", FakeSocket)
+    monkeypatch.setattr(client.tls, "wrap_socket", handshake)
+    client.connect()
+    assert events == [("dns", gh.CODELOAD), ("connect", ("1.1.1.1", 443)), ("tls", gh.CODELOAD)]
+
+
+@pytest.mark.parametrize("status,reason", [
+    (404, "github_not_found_or_private"), (403, "github_access_or_rate_limit"),
+    (429, "github_access_or_rate_limit"),
+])
+def test_anonymous_request_and_error_mapping(monkeypatch, status, reason, tmp_path):
+    closed = []
+
+    class FakeClient:
+        def __init__(self, host, deadline):
+            assert host == "api.github.com" and deadline > monotonic()
+
+        def request(self, method, path, headers):
+            assert (method, path) == ("GET", "/repos/example/repo/zipball/HEAD")
+            assert set(headers) == {"Accept", "Accept-Encoding", "User-Agent"}
+
+        def getresponse(self):
+            return Response(b"private error message", status)
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(gh, "PublicHTTPS", FakeClient)
+    with pytest.raises(Rejected) as error:
+        gh.scan_github(URL)
+    assert str(error.value) == reason
+    assert closed == [True] and not list(tmp_path.iterdir())
+
+
+def test_cancel_during_analysis_cleans_snapshot(tmp_path, monkeypatch):
+    mock_requests(monkeypatch, Response(status=302, Location=TARGET), Response(sample()))
+
+    def interrupt(stream, limits, start):
+        assert not stream.closed
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(gh, "scan_snapshot", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        gh.scan_github(URL)
+    assert not list(tmp_path.iterdir())
