@@ -33,6 +33,23 @@ py -3.14 -I -m venv .venv
 - Partial coverage is expected in many repositories. Sentry skips .git directories, links, archives, binary files, invalid UTF-8 and oversized files. No .gitignore exclusions. JSON with duplicate keys is considered invalid. Lines over 16,384 characters get prefix-only matching and a skip record. Relative paths over 1,024 characters are skipped.
 - Defaults are 20,000 regular files, 30,000 directory entries, 1 MiB per file, 64 MiB total, 32 directory levels below the root, 30 seconds and 2,000 findings. Use scan --help for overrides. Raising limits increases memory and time exposure. The deadline is cooperative.
 
+## Language-aware inspection
+
+The CLI uses pinned Tree-sitter grammars for Python, JavaScript/JSX, TypeScript/TSX, Bash and PowerShell. Re-run the trusted installation command above when upgrading an older environment. Common extensionless scripts are recognized by their first interpreter line. Sentry never invokes that interpreter. Decoded npm lifecycle commands are inspected as Bash fragments, which may differ from the actual shell on Windows.
+
+| Signal | Review focus |
+|---|---|
+| RUN001–RUN003 | Adjacent download and interpreter pipeline stages, evaluation calls, hidden PowerShell processes |
+| RUN004 | Nonconstant shell commands in Python or Node.js |
+| RUN005–RUN006 | Evaluation of directly nested decoded data or network responses |
+| JS001, PY001, PS001 | JavaScript Function construction, Python pickle loading, explicit PowerShell execution policy bypass |
+| ENC001–ENC002 | Encoded PowerShell command arguments and long encoded literals supplied to selected decoders |
+| FS001–FS002 | Recursive removal targeting literal filesystem roots |
+
+Syntax findings use source sentry.tree-sitter and one-based inclusive line ranges. Hook evidence names the script instead of guessing a manifest line. Comments and quoted examples alone do not trigger call rules. Credential and Unicode checks still inspect raw text. The analyzer recognizes selected aliases and direct call shapes. It does not prove reachability, resolve every shadowed name, trace variables across files or execute dynamic content. Review matches in context.
+
+The scanner starts one trusted Python parser worker on demand per scan. Only the grammar choice and source text travel to the worker over local pipes. It has the same OS permissions as the scanner. A separate process helps contain parser crashes but provides no OS security sandbox. Syntax input is limited to 256 KiB, 60,000 tree nodes and 2,048 matches per request. An exchange has up to three seconds within the remaining scan deadline. After three worker failures further requests are skipped. Parser errors and limits produce partial coverage, and available text findings are retained.
+
 ## Test and measure
 
 ~~~powershell
@@ -41,6 +58,8 @@ py -3.14 -I -m venv .venv
 ~~~
 
 Only run these development commands from a trusted Sentry checkout. Tests generate disposable fixtures, including hard links and junctions. No target project is imported. The OSV tests use synthetic responses and do not contact the service.
+
+The 16-file smoke measurement uses hand-labelled synthetic examples in uncalled functions alongside negative controls. It checks file-level matches and includes worker startup in elapsed time. Python allocation tracking excludes the worker and native grammar memory. Do not infer real-world detection rates from these fixtures.
 
 ## Dependency inventory
 
