@@ -5,6 +5,7 @@ import re
 
 from .dependencies import npm_dependencies
 from .agent_rules import instructions
+from . import agent_config
 from .python_dependencies import pyproject, requirements
 
 MAX_LINE = 16384
@@ -141,6 +142,41 @@ RULES = (
          "Values may appear in model context, logs or generated output.",
          "Check whether the task can use placeholders or restricted access.",
          "[access request] [sensitive resource]", scope="agent"),
+    Rule("AI006", "Reduced agent safeguards configured", "agent", "high", "high",
+         "Project settings request broad access or disable approval prompts.",
+         "An agent could act with less oversight if the client honors these settings.",
+         "Check effective permissions and apply least privilege before enabling the project.",
+         "[agent approval or sandbox override]", scope="agent"),
+    Rule("AI007", "Agent command hook configured", "agent", "medium", "high",
+         "An agent event has a command hook.",
+         "A supported client may start a process when the event occurs.",
+         "Review the hook, trigger and executable before trusting the project.",
+         "hooks.[event].hooks[].command = [redacted]", scope="agent"),
+    Rule("AI008", "External agent hook destination", "agent", "medium", "high",
+         "An HTTP event hook targets a non-loopback address.",
+         "Agent event data could leave the machine.",
+         "Check the recipient and payload before allowing the hook.",
+         "hooks.[event].hooks[].url = [redacted]", scope="agent"),
+    Rule("MCP001", "MCP package runner or inline command", "agent", "medium", "high",
+         "An MCP launch uses a package runner or an inline interpreter argument.",
+         "Starting the server may fetch packages or execute embedded commands.",
+         "Verify the runner, package source, version and arguments.",
+         "[MCP launcher] [arguments omitted]", scope="agent"),
+    Rule("MCP002", "Local MCP command configured", "agent", "informational", "high",
+         "An MCP definition specifies a local executable.",
+         "A client may start it with the user's access.",
+         "Verify the executable path and permissions before enabling the server.",
+         "[MCP command] [redacted]", scope="agent"),
+    Rule("MCP003", "Non-loopback MCP endpoint", "agent", "low", "high",
+         "An MCP server references a host other than an explicit loopback address.",
+         "Tool arguments or context could leave the local machine.",
+         "Verify the host, transport and sharing policy before connecting.",
+         "[MCP URL] [redacted]", scope="agent"),
+    Rule("MCP004", "Possible literal MCP credential", "credentials", "high", "medium",
+         "A credential-shaped environment or header field contains a non-placeholder value.",
+         "A real credential in shared configuration could be exposed.",
+         "Verify the value privately and rotate exposed credentials.",
+         "[MCP credential field] [redacted]", scope="agent"),
     Rule("NPM001", "Install lifecycle command", "installation", "low", "high",
          "A nonempty install lifecycle hook is declared in package.json.",
          "A package manager may execute it automatically during installation.",
@@ -221,12 +257,28 @@ def inspect_text(item, text, emit, check_time, record, worker):
         return requirements(text, record, check_time) or incomplete
     if filename == "pyproject.toml":
         return pyproject(text, record, check_time) or incomplete
+    kind = item.get("agent_kind")
+    if kind in {"mcp", "claude-settings", "codex-settings"}:
+        if len(text) > agent_config.LIMIT:
+            return "agent_config_limit"
+
+    def signal(identifier):
+        rule = BY_ID[identifier]
+        emit(rule, None, rule.evidence, source="sentry.agent-config")
+
+    if kind == "codex-settings":
+        obj = agent_config.codex_config(text)
+        if obj is None:
+            return "invalid_toml"
+        return agent_config.inspect_config(kind, obj, signal, check_time) or incomplete
     if item["extension"] != ".json":
         return incomplete
     try:
         obj = json.loads(text, object_pairs_hook=unique_object, parse_constant=invalid_constant)
     except (ValueError, RecursionError):
         return "invalid_json"
+    if kind in {"mcp", "claude-settings"}:
+        return agent_config.inspect_config(kind, obj, signal, check_time) or incomplete
     if filename in {"package.json", "package-lock.json"}:
         incomplete = npm_dependencies(filename, obj, record) or incomplete
     if filename == "package.json":
