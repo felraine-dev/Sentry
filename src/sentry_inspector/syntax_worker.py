@@ -23,8 +23,14 @@ GRAMMARS = {
 # The isolated interpreter excludes the current and scanned directories.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import python_rules
+import javascript_rules
 
-ANALYZERS = {"Python": python_rules.analyze}
+ANALYZERS = {
+    "Python": python_rules.analyze,
+    "JavaScript": javascript_rules.analyze,
+    "TypeScript": javascript_rules.analyze,
+    "TSX": javascript_rules.analyze,
+}
 
 
 @lru_cache(maxsize=len(GRAMMARS))

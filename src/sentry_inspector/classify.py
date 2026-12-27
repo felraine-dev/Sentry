@@ -3,7 +3,8 @@ from pathlib import PurePosixPath
 
 LANGUAGES = {
     ".js": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript", ".jsx": "JavaScript",
-    ".ts": "TypeScript", ".tsx": "TypeScript", ".py": "Python", ".pyw": "Python",
+    ".ts": "TypeScript", ".tsx": "TypeScript", ".mts": "TypeScript", ".cts": "TypeScript",
+    ".py": "Python", ".pyw": "Python",
     ".ps1": "PowerShell", ".psm1": "PowerShell", ".sh": "Bash", ".bash": "Bash",
     ".json": "JSON", ".rs": "Rust", ".go": "Go", ".java": "Java", ".cs": "C#",
     ".c": "C", ".cpp": "C++", ".rb": "Ruby", ".php": "PHP",

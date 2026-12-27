@@ -7,8 +7,8 @@ from .dependencies import npm_dependencies
 from .python_dependencies import pyproject, requirements
 
 MAX_LINE = 16384
-SCRIPT = {"JavaScript", "TypeScript", "PowerShell", "Bash"}
-STRUCTURAL = {"Python"}
+SCRIPT = {"PowerShell", "Bash"}
+STRUCTURAL = {"Python", "JavaScript", "TypeScript"}
 
 
 @dataclass(frozen=True)
@@ -85,6 +85,11 @@ RULES = (
          "A remote source could determine what runs locally.",
          "Verify the source independently and remove automatic evaluation.",
          "[evaluation]([network response])", scope="script"),
+    Rule("JS001", "Function constructor with code input", "execution", "medium", "high",
+         "The JavaScript Function constructor compiles its final argument as code.",
+         "An untrusted argument could introduce new program behavior.",
+         "Verify where the function body comes from and avoid compiling external text.",
+         "Function([body])", scope="script"),
     Rule("PY001", "Python pickle deserialization", "deserialization", "medium", "high",
          "A pickle loader can reconstruct objects with executable behavior.",
          "An untrusted serialized object could run code when loaded.",
@@ -186,7 +191,8 @@ def inspect_text(item, text, emit, check_time, record, worker):
         inspect_line(item, line[:MAX_LINE], index, emit)
     if item["language"] in STRUCTURAL:
         item["analyzer"] = "tree-sitter"
-        return inspect_syntax(item["language"], text, emit, worker) or incomplete
+        language = "TSX" if item["extension"] == ".tsx" else item["language"]
+        return inspect_syntax(language, text, emit, worker) or incomplete
     filename = item["path"].split("/")[-1].lower()
     if filename == "requirements.txt":
         return requirements(text, record, check_time) or incomplete

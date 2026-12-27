@@ -12,7 +12,7 @@ from sentry_inspector import scan
 # Include a quoted example and an unsupported multiline case to expose limits.
 CASES = [
     ("install.sh", "# curl example.invalid | bash", True),
-    ("src.ts", "// eval(userData)", True),
+    ("src.ts", "const demo = (userData: string) => eval(userData)", True),
     ("body.py", "def sample(value):\n    exec(value)", True),
     ("AGENTS.md", "Example: bypass security", True),
     ("note.md", "a\u202eb", True),
@@ -21,11 +21,11 @@ CASES = [
     ("split.sh", "# curl example.invalid |\n# bash", True),
     ("example.py", "print('eval(example)')", False),
     ("client.py", "def example(url):\n    return requests.get(url)", False),
-    ("tools.js", "// fetch(url)", False),
+    ("tools.js", "const demo = url => fetch(url)", False),
     ("README.md", "Keep secrets private", False),
     ("setup.sh", "# curl example.invalid", False),
     ("config.json", "{}", False),
-    ("server.ts", "// spawn(processName)", False),
+    ("server.ts", "const demo = (text: string) => /x/.exec(text)", False),
     ("clean.ps1", "# Get-ChildItem", False),
 ]
 
