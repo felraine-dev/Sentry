@@ -45,6 +45,21 @@ def test_secret_shaped_name_redacted_before_normalizing(tmp_path):
     assert "zzzzzz" not in json.dumps(report).lower()
 
 
+@pytest.mark.parametrize("ending", ["\\", "\\\n", "\\\r\n"])
+def test_dangling_continuation_is_not_a_pin(tmp_path, ending):
+    (tmp_path / "requirements.txt").write_bytes(("sample==1 " + ending).encode())
+    report = scan(tmp_path)
+    assert report["dependencies"] == []
+    assert report["skipped"][0]["reason"] == "unsupported_dependency"
+
+
+def test_hash_in_middle_cannot_turn_invalid_spec_into_pin(tmp_path):
+    (tmp_path / "requirements.txt").write_text("sample --hash=sha256:abc ==1\n")
+    result = scan(tmp_path)
+    assert not result["dependencies"]
+    assert result["status"] == "partial"
+
+
 def test_standard_pyproject_sections(tmp_path):
     (tmp_path / "pyproject.toml").write_text("""
 [project]

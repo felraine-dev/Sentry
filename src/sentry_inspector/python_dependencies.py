@@ -8,7 +8,7 @@ from packaging.version import Version
 MAX_REQUIREMENT = 2048
 MAX_TOML_CHARS = 131072
 COMMENT = re.compile(r"(?<!\S)#")
-HASH = re.compile(r"\s+--hash=(?:sha256|sha384|sha512):[a-fA-F0-9]+(?=\s|$)")
+HASH = re.compile(r"--hash=(?:sha256|sha384|sha512):[a-fA-F0-9]+")
 
 
 def exact_version(requirement):
@@ -41,7 +41,9 @@ def requirements(text, record, check_time):
     incomplete = None
     pending = ""
     discard = False
-    for n, physical in enumerate(text.split("\n"), 1):
+    continued = False
+    # A trailing newline terminates the last physical line, not a continuation.
+    for n, physical in enumerate(text.removesuffix("\n").split("\n"), 1):
         if n % 128 == 0:
             check_time()
         line = physical.removesuffix("\r")
@@ -57,11 +59,15 @@ def requirements(text, record, check_time):
             entry = COMMENT.split(pending, 1)[0].strip()
             if entry:
                 # Includes, options, editable paths and bare URLs are never followed.
-                value = HASH.sub("", entry)
-                incomplete = declaration(value, "requirements", record) or incomplete
+                while "--hash=" in entry:
+                    parts = entry.rsplit(None, 1)
+                    if len(parts) != 2 or not HASH.fullmatch(parts[-1]):
+                        break
+                    entry = parts[0].rstrip()
+                incomplete = declaration(entry, "requirements", record) or incomplete
         pending = ""
         discard = False
-    return "unsupported_dependency" if pending or discard else incomplete
+    return "unsupported_dependency" if continued or discard else incomplete
 
 
 def pyproject(text, record, check_time):
