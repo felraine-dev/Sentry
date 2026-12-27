@@ -22,7 +22,7 @@ On a fresh trusted clone, use a trusted Python installation and create the envir
 
 ~~~powershell
 py -3.14 -I -m venv .venv
-.\.venv\Scripts\python.exe -I -m pip install --only-binary=:all: "packaging>=26,<27" "pytest>=8.4,<10"
+.\.venv\Scripts\python.exe -I -m pip install --only-binary=:all: "packaging>=26,<27" "pytest>=8.4,<10" tree-sitter==0.27.0 tree-sitter-python==0.25.0 tree-sitter-javascript==0.25.0 tree-sitter-typescript==0.23.2 tree-sitter-bash==0.25.1 tree-sitter-powershell==0.26.4
 ~~~
 
 ## Read a report
