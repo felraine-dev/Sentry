@@ -5,6 +5,7 @@ import json
 
 from .advisories import check_advisories, preview
 from .filesystem import Rejected
+from .github import scan_github
 from .rules import RULES
 from .scanner import Limits, SCHEMA_VERSION, scan
 
@@ -16,6 +17,10 @@ def quoted(value):
 def print_report(report):
     c = report["coverage"]
     print(f"Sentry | {report['status']} | {c['duration_ms']} ms")
+    if "source" in report:
+        source = report["source"]
+        print(f"GitHub {source['repository']} ({source['ref']}) | {source['download_bytes']} bytes")
+        print("Archive SHA-256:", source["archive_sha256"])
     print(f"{c['files_found']} files, {c['directories_found']} directories, "
           f"{c['text_files_analyzed']} text files analyzed, {c['bytes_read']} bytes read")
     print(f"{len(report['findings'])} findings, {c['skipped_entries']} skipped entries")
@@ -53,12 +58,7 @@ def print_report(report):
     print(report["warning"])
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(prog="sentry", description="Inspect before you execute.")
-    commands = parser.add_subparsers(required=True, dest="action")
-    commands.add_parser("rules").add_argument("operation", choices=["list"])
-    inspect = commands.add_parser("scan", allow_abbrev=False)
-    inspect.add_argument("path")
+def scan_options(inspect):
     inspect.add_argument("--format", choices=("text", "json"), default="text")
     mode = inspect.add_mutually_exclusive_group()
     mode.add_argument("--osv-preview", action="store_true",
@@ -68,6 +68,19 @@ def main(argv=None):
     for key, value in asdict(Limits()).items():
         inspect.add_argument("--" + key.replace("_", "-"), type=int,
                              default=value, help=f"default {value}")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="sentry", description="Inspect before you execute.")
+    commands = parser.add_subparsers(required=True, dest="action")
+    commands.add_parser("rules").add_argument("operation", choices=["list"])
+    local = commands.add_parser("scan", allow_abbrev=False, help="inspect a local directory")
+    local.add_argument("path")
+    scan_options(local)
+    remote = commands.add_parser("github", allow_abbrev=False,
+                                 help="download and inspect a public GitHub default branch")
+    remote.add_argument("url", help="https://github.com/OWNER/REPOSITORY")
+    scan_options(remote)
     args = parser.parse_args(argv)
     if args.action == "rules":
         for rule in RULES:
@@ -75,9 +88,10 @@ def main(argv=None):
         return 0
     try:
         limits = Limits(**{key: getattr(args, key) for key in asdict(Limits())})
-        if not args.path:
-            raise Rejected("invalid_root")
-        report = scan(args.path, limits)
+        if args.action == "github":
+            report = scan_github(args.url, limits)
+        else:
+            report = scan(args.path, limits)
         if args.osv_preview:
             report["osv_preview"] = preview(report)
         elif args.osv:

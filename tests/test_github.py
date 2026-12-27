@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from hashlib import sha256
 from io import BytesIO
+import json
 import socket
 from time import monotonic
 from zipfile import ZipFile
@@ -9,6 +10,7 @@ from zipfile import ZipFile
 import pytest
 
 from sentry_inspector import github as gh
+from sentry_inspector.cli import main
 from sentry_inspector.filesystem import Rejected
 from sentry_inspector.scanner import Limits
 
@@ -130,3 +132,27 @@ def test_cleanup_after_cancellation_or_failure(tmp_path, monkeypatch, failure):
 def test_expired_deadline():
     with pytest.raises(Rejected, match="download_timeout"):
         gh.copy_zip(Response(b"hello"), BytesIO(), 20, monotonic() - 1)
+
+
+def test_github_cli_and_offline_boundary(monkeypatch, capsys):
+    calls = mock_requests(monkeypatch, Response(status=302, Location=TARGET), Response(sample()))
+    assert main(["scan", URL, "--format", "json"]) == 2
+    assert json.loads(capsys.readouterr().out)["status"] == "error"
+    assert not calls
+    assert main(["github", URL, "--format", "json", "--osv-preview"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["osv_preview"] == []
+    assert report["source"]["repository"] == "example/repo"
+    assert len(calls) == 2
+
+
+def test_failed_github_cli_omits_raw_input(capsys):
+    assert main(["github", URL + "?secret", "--format", "json"]) == 2
+    output = capsys.readouterr().out
+    assert "secret" not in output and json.loads(output)["error"] == "invalid_github_url"
+
+
+def test_github_cli_budget(monkeypatch, capsys):
+    mock_requests(monkeypatch, Response(status=302, Location=TARGET), Response(sample()))
+    assert main(["github", URL, "--max-download-bytes", "1"]) == 2
+    assert "download_size_limit" in capsys.readouterr().out
