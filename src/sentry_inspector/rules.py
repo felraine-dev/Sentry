@@ -4,6 +4,7 @@ import json
 import re
 
 from .dependencies import npm_dependencies
+from .python_dependencies import requirements
 
 MAX_LINE = 16384
 SCRIPT = {"Python", "JavaScript", "TypeScript", "PowerShell", "Bash"}
@@ -135,13 +136,15 @@ def inspect_text(item, text, emit, check_time, record):
         if len(line) > MAX_LINE:
             incomplete = "line_limit"
         inspect_line(item, line[:MAX_LINE], index, emit)
+    filename = item["path"].split("/")[-1].lower()
+    if filename == "requirements.txt":
+        return requirements(text, record, check_time) or incomplete
     if item["extension"] != ".json":
         return incomplete
     try:
         obj = json.loads(text, object_pairs_hook=unique_object, parse_constant=invalid_constant)
     except (ValueError, RecursionError):
         return "invalid_json"
-    filename = item["path"].split("/")[-1].lower()
     if filename in {"package.json", "package-lock.json"}:
         incomplete = npm_dependencies(filename, obj, record) or incomplete
     if filename == "package.json":

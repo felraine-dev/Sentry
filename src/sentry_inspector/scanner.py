@@ -5,6 +5,8 @@ import os
 import stat
 from time import monotonic
 
+from packaging.utils import canonicalize_name
+
 from . import filesystem as fs
 from .classify import classify
 from .rules import BY_ID, inspect_text, redact_path
@@ -61,14 +63,20 @@ class _Scan:
                        source="sentry.builtin", references=[])
         self.findings.append(finding)
 
-    def record(self, name, version, kind):
+    def record(self, name, version, kind, *, ecosystem="npm", conditional=False):
         self.check_time()
         if len(self.dependencies) >= self.limits.max_dependencies:
             raise StopScan("dependency_limit")
-        self.dependencies.append(dict(
-            ecosystem="npm", name=redact_path(name), version=version, kind=kind,
+        display_name = redact_path(name)
+        if ecosystem == "PyPI" and display_name == name:
+            display_name = canonicalize_name(name)
+        row = dict(
+            ecosystem=ecosystem, name=display_name, version=version, kind=kind,
             path=redact_path(self.current), status="unchecked" if version else "unresolved",
-        ))
+        )
+        if conditional:
+            row["conditional"] = True
+        self.dependencies.append(row)
 
     def inspect(self, path, info):
         if len(self.files) >= self.limits.max_files:

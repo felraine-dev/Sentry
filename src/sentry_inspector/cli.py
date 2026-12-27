@@ -20,7 +20,7 @@ def print_report(report):
     print(f"{len(report['findings'])} findings, {c['skipped_entries']} skipped entries")
     if report["dependencies"]:
         unresolved = sum(d["version"] is None for d in report["dependencies"])
-        print(f"{len(report['dependencies'])} npm entries, {unresolved} unresolved. "
+        print(f"{len(report['dependencies'])} dependencies, {unresolved} unresolved. "
               "No vulnerability lookups performed.")
     for f in report["findings"]:
         location = quoted(f["path"])

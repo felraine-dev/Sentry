@@ -2,7 +2,7 @@
 
 **Inspect before you execute.**
 
-Sentry is a local-first repository inspector for developers deciding what to review before an install. Phase 1 is a Windows-tested Python prototype. It inventories a local folder and identifies patterns for human review without running repository code. It has no network client or runtime package dependencies. A report with zero findings does not establish safety.
+Sentry is a local-first repository inspector for developers deciding what to review before an install. This Windows-tested Python prototype inventories a local folder and identifies patterns for human review without running repository code. Scans default to offline analysis. A report with zero findings does not establish safety.
 
 ## Run from PowerShell
 
@@ -22,7 +22,7 @@ On a fresh trusted clone, use a trusted Python installation and create the envir
 
 ~~~powershell
 py -3.14 -I -m venv .venv
-.\.venv\Scripts\python.exe -I -m pip install --only-binary=:all: "pytest>=8.4,<10"
+.\.venv\Scripts\python.exe -I -m pip install --only-binary=:all: "packaging>=26,<27" "pytest>=8.4,<10"
 ~~~
 
 ## Read a report
@@ -49,4 +49,6 @@ Only run these development commands from a trusted Sentry checkout. Tests genera
 There is no GitHub download, dependency lookup, persistent history, desktop UI or installer in this phase. Choose an open-source license before public distribution.
 
 ## Phase 2 preview
-The JSON dependencies array lists npm declarations and package-lock v2/v3 entries separately. Only plain numeric major.minor.patch versions are recognized as exact. Other specifications are unresolved and omitted from output. Exact versions are unchecked. No package manager or network lookup runs. The default --max-dependencies limit is 10,000 entries.
+The JSON dependencies array lists npm declarations and package-lock v2/v3 entries separately. Only plain numeric major.minor.patch npm versions are recognized as exact. The default --max-dependencies limit is 10,000 entries.
+
+Python requirements.txt entries use PyPA packaging. Sentry normalizes names and records single public == pins. Ranges, wildcards, local versions and named direct URLs remain unresolved. Markers are flagged as conditional and never evaluated. Options, includes, unsupported lines and declarations over 2,048 characters cause partial coverage. No package manager, included path or URL is invoked. Raw specifications are omitted. Exact versions start unchecked.
