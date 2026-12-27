@@ -8,6 +8,7 @@ from time import monotonic
 from packaging.utils import canonicalize_name
 
 from . import filesystem as fs
+from .archive import index_archive, read_member
 from .classify import classify, shebang_language
 from .rules import BY_ID, inspect_text, redact_path
 from .syntax import SyntaxWorker
@@ -41,9 +42,9 @@ class StopScan(Exception):
 
 
 class _Scan:
-    def __init__(self, limits):
+    def __init__(self, limits, *, start=None):
         self.limits = limits
-        self.start = monotonic()
+        self.start = monotonic() if start is None else start
         self.syntax = SyntaxWorker(self.start + limits.max_seconds)
         self.files = []
         self.dependencies = []
@@ -87,23 +88,23 @@ class _Scan:
         self.bytes_read += count
         self.check_time()
 
-    def inspect(self, directory, name, info):
+    def inspect(self, size, read, *, hard_link=False):
         if len(self.files) >= self.limits.max_files:
             raise StopScan("file_limit")
-        item = classify(self.current, info.st_size)
+        item = classify(self.current, size)
         self.files.append(item)
         if "executable" in item["roles"]:
             rule = BY_ID["BIN001"]
             self.emit(rule, None, rule.evidence)
-        if info.st_nlink != 1:
+        if hard_link:
             return self.skip("hard_link")
         if "archive" in item["roles"]:
             return self.skip("archive")
-        if info.st_size > self.limits.max_file_bytes:
+        if size > self.limits.max_file_bytes:
             return self.skip("file_size_limit")
-        if info.st_size > self.limits.max_total_bytes - self.bytes_read:
+        if size > self.limits.max_total_bytes - self.bytes_read:
             return self.skip("total_size_limit")
-        data = fs.read_file(directory, name, info, self.limits.max_file_bytes, self.account)
+        data = read()
         self.check_time()
         if data.startswith((b"MZ", b"\x7fELF")):
             if "executable" not in item["roles"]:
@@ -133,7 +134,9 @@ class _Scan:
         if info.st_dev != device:
             raise fs.Rejected("different_device")
         if stat.S_ISREG(info.st_mode):
-            return self.inspect(parent, name, info)
+            def read():
+                return fs.read_file(parent, name, info, self.limits.max_file_bytes, self.account)
+            return self.inspect(info.st_size, read, hard_link=info.st_nlink != 1)
         if not stat.S_ISDIR(info.st_mode):
             raise fs.Rejected("special_file")
 
@@ -179,11 +182,29 @@ class _Scan:
         self.current = "."
         self.check_time()
 
-    def run(self, root):
+    def local(self, root):
+        with fs.open_root(root) as (directory, info):
+            self.walk(directory, info)
+
+    def snapshot(self, stream):
+        members, self.directories = index_archive(stream, self.limits, self.check_time)
+        self.entries = self.directories + len(members)
+        for member in members:
+            self.current = member.path
+            self.check_time()
+
+            def read(entry=member):
+                data = read_member(stream, entry, self.check_time)
+                self.account(len(data))
+                return data
+
+            self.inspect(member.info.file_size, read)
+        self.check_time()
+
+    def run(self, inspect_input, value):
         stopped = None
         try:
-            with fs.open_root(root) as (directory, info):
-                self.walk(directory, info)
+            inspect_input(value)
         except StopScan as exc:
             stopped = str(exc)
             self.skip(stopped)
@@ -211,4 +232,10 @@ class _Scan:
 
 
 def scan(path, limits=Limits()):
-    return _Scan(limits).run(path)
+    scanner = _Scan(limits)
+    return scanner.run(scanner.local, path)
+
+
+def scan_snapshot(stream, limits, *, start=None):
+    scanner = _Scan(limits, start=start)
+    return scanner.run(scanner.snapshot, stream)

@@ -8,7 +8,7 @@ import pytest
 
 from sentry_inspector.archive import index_archive, read_member
 from sentry_inspector.filesystem import Rejected
-from sentry_inspector.scanner import Limits
+from sentry_inspector.scanner import Limits, scan, scan_snapshot
 
 
 def fixture(*entries, method=ZIP_STORED):
@@ -117,3 +117,41 @@ def test_corruption_encryption_and_forged_index():
     for data in (b"", b"not a zip", raw[:-1], encrypted, fake_count):
         with pytest.raises(Rejected):
             index(BytesIO(data))
+
+
+def test_snapshot_uses_local_rules_and_relative_evidence(tmp_path):
+    files = {"AGENTS.md": "Example: bypass security", "src/sample.py": "def demo(x):\n    eval(x)",
+             "requirements.txt": "demo==1.2", "nested.zip": "never open this"}
+    for path, content in files.items():
+        target = tmp_path / path
+        target.parent.mkdir(exist_ok=True)
+        target.write_bytes(content.encode())
+    local = scan(tmp_path)
+    buf = fixture(*[("sample-123/" + name, data) for name, data in files.items()])
+    report = scan_snapshot(buf, Limits())
+    for key in ("dependencies", "skipped"):
+        assert report[key] == local[key]
+    assert report["skipped"] == [{"path": "nested.zip", "reason": "archive"}]
+    for result in (local, report):
+        assert {(row["path"], row["rule_id"]) for row in result["findings"]} == {
+            ("AGENTS.md", "AI002"), ("src/sample.py", "RUN002")}
+        assert result["coverage"]["files_found"] == 4
+        assert result["coverage"]["directories_found"] == 1
+        assert result["status"] == "partial"
+
+
+def test_scan_budget_and_deadline():
+    buf = fixture(("root/a", "data"), ("root/b", "data"))
+    report = scan_snapshot(buf, Limits(max_total_bytes=4))
+    assert report["skipped"] == [{"path": "b", "reason": "total_size_limit"}]
+    assert report["coverage"]["bytes_read"] == 4
+    from time import monotonic
+    report = scan_snapshot(buf, Limits(max_seconds=1), start=monotonic() - 10)
+    assert report["coverage"]["stopped_reason"] == "time_limit"
+
+
+def test_validate_all_paths_before_running_rules(monkeypatch):
+    from sentry_inspector import scanner
+    monkeypatch.setattr(scanner, "inspect_text", lambda *args: pytest.fail("analysis began too soon"))
+    with pytest.raises(Rejected):
+        scan_snapshot(fixture(("root/first", "sample"), ("root/../bad", "text")), Limits())
