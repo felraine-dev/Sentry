@@ -40,6 +40,8 @@ def print_report(report):
         location = quoted(f["path"])
         if f["line_start"]:
             location += f":{f['line_start']}"
+            if f["line_end"] != f["line_start"]:
+                location += f"-{f['line_end']}"
         print(f"{f['rule_id']} [{f['severity']}, {f['confidence']} confidence] "
               f"{location} {f['title']}")
         print("  Evidence:", ascii(f["evidence"]))

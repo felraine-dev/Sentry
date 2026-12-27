@@ -62,7 +62,7 @@ def analyze(nodes):
         if not args:
             continue
         arg = unwrap(args[0])
-        if arg.type == "keyword_argument":
+        if arg is not None and arg.type == "keyword_argument":
             arg = field(arg, "value")
         if arg is None:
             continue

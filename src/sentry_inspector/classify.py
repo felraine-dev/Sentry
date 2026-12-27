@@ -1,5 +1,6 @@
 """Filename classification, independent of inspection rules."""
 from pathlib import PurePosixPath
+import re
 
 LANGUAGES = {
     ".js": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript", ".jsx": "JavaScript",
@@ -15,6 +16,27 @@ LOCKS = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "uv.
 INSTALLERS = {"install", "setup", "postinstall", "preinstall", "bootstrap", "configure"}
 ARCHIVES = {".zip", ".gz", ".tar", ".tgz", ".bz2", ".xz", ".rar", ".7z", ".whl", ".jar"}
 EXECUTABLES = {".exe", ".dll", ".msi", ".scr", ".com", ".sys"}
+
+
+def shebang_language(text):
+    """Identify common extensionless scripts without resolving any interpreter."""
+    if not text.startswith("#!"):
+        return None
+    words = text[2:514].partition("\n")[0].split()
+    if not words or not words[0].startswith("/"):
+        return None
+    interpreter = words[0].split("/")[-1]
+    if interpreter == "env":
+        args = words[1:]
+        if args[:1] == ["-S"]:
+            args = args[1:]
+        if not args:
+            return None
+        interpreter = args[0].split("/")[-1]
+    if re.fullmatch(r"python(?:[23](?:\.[0-9]+)?)?", interpreter):
+        return "Python"
+    return {"bash": "Bash", "sh": "Bash", "dash": "Bash", "pwsh": "PowerShell",
+            "node": "JavaScript", "nodejs": "JavaScript", "ts-node": "TypeScript"}.get(interpreter)
 
 
 def classify(relative, size):

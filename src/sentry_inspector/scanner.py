@@ -8,11 +8,11 @@ from time import monotonic
 from packaging.utils import canonicalize_name
 
 from . import filesystem as fs
-from .classify import classify
+from .classify import classify, shebang_language
 from .rules import BY_ID, inspect_text, redact_path
 from .syntax import SyntaxWorker
 
-WARNING = "Findings are review signals. No findings does not establish repository safety."
+WARNING = "Findings are review signals. Zero findings cannot establish repository safety."
 SCHEMA_VERSION = "1.1"
 
 
@@ -109,6 +109,8 @@ class _Scan:
             text = data.decode("utf-8-sig")
         except UnicodeDecodeError:
             return self.skip("non_utf8")
+        if not item["extension"] and not item["language"]:
+            item["language"] = shebang_language(text)
         reason = inspect_text(item, text, self.emit, self.check_time, self.record, self.syntax)
         if reason:
             self.skip(reason)
