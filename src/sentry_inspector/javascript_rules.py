@@ -1,5 +1,5 @@
 """JavaScript, JSX, TypeScript and TSX call and constructor analysis."""
-from tree_helpers import ROOT, arguments, encoded_literal, field, raw, unquote, unwrap
+from .tree_helpers import ROOT, arguments, encoded_literal, field, raw, unquote, unwrap
 
 MODULES = {b"child_process", b"fs", b"fs/promises"}
 

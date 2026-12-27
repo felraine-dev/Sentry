@@ -1,7 +1,7 @@
 """Bash and PowerShell command boundaries, arguments and pipeline relationships."""
 import re
 
-from tree_helpers import BASE64, ROOT, field, raw, unquote
+from .tree_helpers import BASE64, ROOT, field, raw, unquote
 
 DOWNLOAD = {b"curl", b"wget", b"invoke-webrequest", b"iwr", b"irm", b"invoke-restmethod"}
 POWERSHELL = {b"powershell", b"pwsh"}

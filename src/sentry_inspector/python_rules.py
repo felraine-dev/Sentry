@@ -1,5 +1,5 @@
 """Structural Python signals. Resolve straightforward imports in source order."""
-from tree_helpers import arguments, encoded_literal, field, raw, unquote, unwrap
+from .tree_helpers import arguments, encoded_literal, field, raw, unquote, unwrap
 
 DECODERS = {b"base64.b64decode", b"base64.urlsafe_b64decode", b"b64decode",
             b"binascii.a2b_base64"}

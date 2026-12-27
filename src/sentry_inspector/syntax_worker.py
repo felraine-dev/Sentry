@@ -20,11 +20,10 @@ GRAMMARS = {
     "PowerShell": tree_sitter_powershell.language,
 }
 
-# The isolated interpreter excludes the current and scanned directories.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import python_rules
-import javascript_rules
-import shell_rules
+# Only source-mode workers need the trusted checkout's package root.
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from sentry_inspector import python_rules, javascript_rules, shell_rules
 
 ANALYZERS = {
     "Python": python_rules.analyze,
@@ -85,10 +84,14 @@ def inspect(language, text):
     return hits, reason
 
 
-if __name__ == "__main__":
+def serve():
     for request in sys.stdin.buffer:
         try:
             result = inspect(*json.loads(request))
         except (ValueError, RuntimeError, RecursionError, OverflowError):
             result = [], "parser_error"
         print(json.dumps(result, separators=(",", ":")), flush=True)
+
+
+if __name__ == "__main__":
+    serve()

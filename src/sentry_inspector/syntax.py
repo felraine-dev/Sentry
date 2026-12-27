@@ -12,6 +12,12 @@ WORKER = Path(__file__).resolve().with_name("syntax_worker.py")
 PARTIAL = {"syntax_error", "syntax_node_limit", "syntax_match_limit", "parser_error"}
 
 
+def worker_command():
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--syntax-worker"], Path(sys.executable).parent
+    return [sys.executable, "-I", "-B", str(WORKER)], WORKER.parent
+
+
 class SyntaxWorker:
     """Use a fixed program and working directory. No target paths or shell commands."""
 
@@ -29,8 +35,9 @@ class SyntaxWorker:
 
     def _request(self, data):
         if self.process is None:
+            command, directory = worker_command()
             self.process = subprocess.Popen(
-                [sys.executable, "-I", "-B", str(WORKER)], cwd=WORKER.parent,
+                command, cwd=directory,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )

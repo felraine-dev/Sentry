@@ -1,11 +1,21 @@
 """All source samples are inert strings. Only Sentry's trusted worker is started."""
 from time import monotonic
+from pathlib import Path
+import sys
 
 import pytest
 
 from sentry_inspector.syntax import MAX_SOURCE, SyntaxWorker
 from sentry_inspector import scan
 from sentry_inspector.cli import main
+
+
+def test_frozen_worker_uses_only_fixed_switch(monkeypatch):
+    from sentry_inspector.syntax import worker_command
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    command, cwd = worker_command()
+    assert command == [sys.executable, "--syntax-worker"]
+    assert cwd == Path(sys.executable).parent
 
 
 @pytest.fixture
