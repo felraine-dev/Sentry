@@ -1,4 +1,4 @@
-"""Trusted, bounded lexical rules. Never echo captured text."""
+"""Rule catalog and dispatch. Never echo captured text."""
 from dataclasses import asdict, dataclass
 import json
 import re
@@ -7,7 +7,8 @@ from .dependencies import npm_dependencies
 from .python_dependencies import pyproject, requirements
 
 MAX_LINE = 16384
-SCRIPT = {"Python", "JavaScript", "TypeScript", "PowerShell", "Bash"}
+SCRIPT = {"JavaScript", "TypeScript", "PowerShell", "Bash"}
+STRUCTURAL = {"Python"}
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,31 @@ RULES = (
          "Check the launched command and why it needs to run hidden.",
          "[process launch] -WindowStyle Hidden",
          r"\b(?:start-process|powershell|pwsh)\b.{0,256}\s-windowstyle\s+hidden\b", "script"),
+    Rule("RUN004", "Dynamic shell command", "execution", "medium", "medium",
+         "A shell receives an expression instead of a fixed command string.",
+         "An untrusted argument could alter the command.",
+         "Trace the command source and prefer explicit argument lists without a shell.",
+         "[shell launch]([expression])", scope="script"),
+    Rule("RUN005", "Decoded data passed to dynamic evaluation", "obfuscation", "high", "high",
+         "An evaluation call takes the result of a decoder.",
+         "Encoded data could conceal executable instructions.",
+         "Review the decoded contents as inert data and verify their origin.",
+         "[evaluation]([decoder](...))", scope="script"),
+    Rule("RUN006", "Network response passed to dynamic evaluation", "execution", "high", "high",
+         "An evaluation call takes data directly from a network response.",
+         "A remote source could determine what runs locally.",
+         "Verify the source independently and remove automatic evaluation.",
+         "[evaluation]([network response])", scope="script"),
+    Rule("PY001", "Python pickle deserialization", "deserialization", "medium", "high",
+         "A pickle loader can reconstruct objects with executable behavior.",
+         "An untrusted serialized object could run code when loaded.",
+         "Verify the data provenance and use a data-only format for untrusted input.",
+         "pickle.load[s]([input])", scope="script"),
+    Rule("FS002", "Recursive deletion of a filesystem root", "filesystem", "high", "high",
+         "A recursive deletion API targets a literal filesystem root.",
+         "Execution could cause extensive data loss.",
+         "Confirm the intended directory and require a narrowly scoped target.",
+         "[recursive delete]([root])", scope="script"),
     Rule("ENC001", "Encoded PowerShell command", "obfuscation", "high", "medium",
          "A PowerShell encoded-command option precedes a long encoded argument.",
          "The command's behavior may be difficult to review.",
@@ -105,6 +131,7 @@ RULES = (
 )
 MATCHERS = [(rule, re.compile(rule.pattern, re.I)) for rule in RULES if rule.pattern]
 BY_ID = {rule.rule_id: rule for rule in RULES}
+SYNTAX_IDS = {rule.rule_id for rule in RULES if rule.scope == "script"}
 SECRET = re.compile(BY_ID["SEC001"].pattern, re.I)
 
 
@@ -141,7 +168,15 @@ def invalid_constant(value):
     raise ValueError
 
 
-def inspect_text(item, text, emit, check_time, record):
+def inspect_syntax(language, text, emit, worker):
+    hits, reason = worker.parse(language, text, SYNTAX_IDS)
+    for identifier, start, end in hits:
+        rule = BY_ID[identifier]
+        emit(rule, start, rule.evidence, end=end, source="sentry.tree-sitter")
+    return reason
+
+
+def inspect_text(item, text, emit, check_time, record, worker):
     incomplete = None
     for index, line in enumerate(text.split("\n"), 1):
         if index % 128 == 0:
@@ -149,6 +184,9 @@ def inspect_text(item, text, emit, check_time, record):
         if len(line) > MAX_LINE:
             incomplete = "line_limit"
         inspect_line(item, line[:MAX_LINE], index, emit)
+    if item["language"] in STRUCTURAL:
+        item["analyzer"] = "tree-sitter"
+        return inspect_syntax(item["language"], text, emit, worker) or incomplete
     filename = item["path"].split("/")[-1].lower()
     if filename == "requirements.txt":
         return requirements(text, record, check_time) or incomplete

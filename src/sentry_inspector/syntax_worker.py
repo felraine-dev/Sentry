@@ -22,7 +22,9 @@ GRAMMARS = {
 
 # The isolated interpreter excludes the current and scanned directories.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-ANALYZERS = {}
+import python_rules
+
+ANALYZERS = {"Python": python_rules.analyze}
 
 
 @lru_cache(maxsize=len(GRAMMARS))

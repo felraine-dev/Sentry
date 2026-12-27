@@ -67,7 +67,7 @@ def test_benign_inventory(tmp_path):
     ("install.ps1", "# iwr example.invalid | iex", "RUN001"),
     ("file.ts", "// eval(input)", "RUN002"),
     ("file.js", "// exec(input)", "RUN002"),
-    ("file.py", "# exec(input)", "RUN002"),
+    ("file.py", "def sample(value):\n    exec(value)", "RUN002"),
     ("file.ps1", "# Start-Process app -WindowStyle Hidden", "RUN003"),
     ("file.ps1", "# pwsh -enc " + "A" * 64, "ENC001"),
     ("file.js", "// atob('" + "A" * 160 + "')", "ENC002"),
@@ -87,7 +87,8 @@ def test_signals(tmp_path, name, body, expected):
     assert signals(report) == {expected}
     assert path.read_bytes() == before
     row = report["findings"][0]
-    assert row["path"] == name and row["source"] == "sentry.builtin"
+    assert row["path"] == name
+    assert row["source"] == ("sentry.tree-sitter" if name.endswith(".py") else "sentry.builtin")
     assert all(row[key] for key in ("id", "explanation", "potential_impact",
                                     "severity", "confidence", "recommended_action"))
 

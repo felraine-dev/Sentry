@@ -10,6 +10,7 @@ from packaging.utils import canonicalize_name
 from . import filesystem as fs
 from .classify import classify
 from .rules import BY_ID, inspect_text, redact_path
+from .syntax import SyntaxWorker
 
 WARNING = "Findings are review signals. No findings does not establish repository safety."
 SCHEMA_VERSION = "1.1"
@@ -40,6 +41,7 @@ class _Scan:
     def __init__(self, limits):
         self.limits = limits
         self.start = monotonic()
+        self.syntax = SyntaxWorker(self.start + limits.max_seconds)
         self.files = []
         self.dependencies = []
         self.findings = []
@@ -54,10 +56,13 @@ class _Scan:
     def skip(self, reason, path=None):
         self.skipped.append(dict(path=path or self.current, reason=reason))
 
-    def emit(self, rule, line, evidence):
+    def emit(self, rule, line, evidence, *, end=None, source="sentry.builtin"):
         if len(self.findings) >= self.limits.max_findings:
             raise StopScan("finding_limit")
-        self.findings.append(rule.finding(len(self.findings) + 1, self.current, line, evidence))
+        finding = rule.finding(len(self.findings) + 1, self.current, line, evidence, source=source)
+        if end is not None:
+            finding["line_end"] = end
+        self.findings.append(finding)
 
     def record(self, name, version, kind, *, ecosystem="npm", conditional=False):
         self.check_time()
@@ -104,7 +109,7 @@ class _Scan:
             text = data.decode("utf-8-sig")
         except UnicodeDecodeError:
             return self.skip("non_utf8")
-        reason = inspect_text(item, text, self.emit, self.check_time, self.record)
+        reason = inspect_text(item, text, self.emit, self.check_time, self.record, self.syntax)
         if reason:
             self.skip(reason)
         else:
@@ -166,6 +171,8 @@ class _Scan:
         except StopScan as exc:
             stopped = str(exc)
             self.skip(stopped)
+        finally:
+            self.syntax.close()
         for rows in (self.files, self.findings, self.skipped):
             for row in rows:
                 row["path"] = redact_path(row["path"])
