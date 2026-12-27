@@ -24,12 +24,15 @@ GRAMMARS = {
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import python_rules
 import javascript_rules
+import shell_rules
 
 ANALYZERS = {
     "Python": python_rules.analyze,
     "JavaScript": javascript_rules.analyze,
     "TypeScript": javascript_rules.analyze,
     "TSX": javascript_rules.analyze,
+    "Bash": shell_rules.bash,
+    "PowerShell": shell_rules.powershell,
 }
 
 
@@ -51,12 +54,27 @@ def nodes(root):
                 return
 
 
+def comments_only(root, source):
+    # PowerShell's grammar expects a statement even for comment-only files.
+    # Require comment spans to cover every non-whitespace byte.
+    end = 0
+    for child in root.named_children:
+        if child.type == "comment":
+            if source[end:child.start_byte].strip():
+                return False
+            end = child.end_byte
+    return not source[end:].strip()
+
+
 def inspect(language, text):
-    tree = parser_for(language).parse(text.encode("utf-8"))
+    source = text.encode("utf-8")
+    tree = parser_for(language).parse(source)
     root = tree.root_node
     reason = "syntax_error" if root.has_error else None
     if root.descendant_count > 60000:
         return [], "syntax_node_limit"
+    if reason and language == "PowerShell" and comments_only(root, source):
+        return [], None
     hits = []
     analyze = ANALYZERS.get(language)
     if analyze:

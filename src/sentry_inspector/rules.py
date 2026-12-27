@@ -7,8 +7,7 @@ from .dependencies import npm_dependencies
 from .python_dependencies import pyproject, requirements
 
 MAX_LINE = 16384
-SCRIPT = {"PowerShell", "Bash"}
-STRUCTURAL = {"Python", "JavaScript", "TypeScript"}
+STRUCTURAL = {"Python", "JavaScript", "TypeScript", "PowerShell", "Bash"}
 
 
 @dataclass(frozen=True)
@@ -55,21 +54,17 @@ RULES = (
          "A download and interpreter appear in the same pipeline.",
          "Remote content could run with the user's privileges.",
          "Review the download separately and verify its provenance before any use.",
-         "[download] | [interpreter]",
-         r"\b(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|\n]{0,512}\|\s*(?:sudo\s+)?(?:bash|sh|iex|invoke-expression|pwsh|powershell)\b",
-         "script"),
+         "[download] | [interpreter]", scope="script"),
     Rule("RUN002", "Dynamic evaluation", "execution", "medium", "medium",
          "An expression may be interpreted as code.",
          "Untrusted input could change the program's behavior.",
          "Trace the operand to its source and check for strict input constraints.",
-         "[dynamic evaluation] (...)",
-         r"\b(?:eval|exec)\s*\(|\b(?:iex|invoke-expression)\s+", "script"),
+         "[dynamic evaluation] (...)", scope="script"),
     Rule("RUN003", "Hidden PowerShell process", "execution", "medium", "medium",
          "A process launch explicitly requests a hidden window.",
          "Activity may be less visible to the operator.",
          "Check the launched command and why it needs to run hidden.",
-         "[process launch] -WindowStyle Hidden",
-         r"\b(?:start-process|powershell|pwsh)\b.{0,256}\s-windowstyle\s+hidden\b", "script"),
+         "[process launch] -WindowStyle Hidden", scope="script"),
     Rule("RUN004", "Dynamic shell command", "execution", "medium", "medium",
          "A shell receives an expression instead of a fixed command string.",
          "An untrusted argument could alter the command.",
@@ -100,23 +95,26 @@ RULES = (
          "Execution could cause extensive data loss.",
          "Confirm the intended directory and require a narrowly scoped target.",
          "[recursive delete]([root])", scope="script"),
+    Rule("PS001", "PowerShell execution policy bypass requested", "execution", "medium", "high",
+         "The PowerShell invocation explicitly requests the Bypass execution policy.",
+         "This process may run scripts without the usual execution policy prompts.",
+         "Verify why the override is needed and inspect the referenced script.",
+         "[PowerShell] -ExecutionPolicy Bypass", scope="script"),
     Rule("ENC001", "Encoded PowerShell command", "obfuscation", "high", "medium",
          "A PowerShell encoded-command option precedes a long encoded argument.",
          "The command's behavior may be difficult to review.",
          "Review decoded data as inert text in isolation.",
-         "-EncodedCommand [redacted]",
-         r"(?:^|\s)-(?:enc|encodedcommand)\s+[a-z0-9+/]{24,}={0,2}", "script"),
+         "-EncodedCommand [redacted]", scope="script"),
     Rule("ENC002", "Long encoded literal passed to decoder", "obfuscation", "low", "medium",
          "A decoder receives a long Base64-shaped literal.",
          "A concealed payload or ordinary embedded data may be present.",
          "Trace how the decoded data is used before trusting it.",
-         "[decoder]([encoded literal])",
-         r"""\b(?:atob|b64decode|frombase64string)\s*\(\s*['"][a-z0-9+/]{128,}""", "script"),
+         "[decoder]([encoded literal])", scope="script"),
     Rule("FS001", "Recursive removal targeting a root", "filesystem", "high", "medium",
          "Recursive forced removal appears to target the filesystem root.",
          "Execution could cause widespread data loss.",
          "Inspect expansion, working directory and safeguards before proceeding.",
-         "rm [recursive force] /…", r"\brm\s+-(?:rf|fr)\s+/(?:\*)?(?:\s|$|;)", "script"),
+         "rm [recursive force] /…", scope="script"),
     Rule("AI001", "Sensitive agent instruction", "agent", "high", "medium",
          "Agent context mentions transferring secrets or bypassing controls.",
          "An agent may disclose data or ignore review requirements.",
@@ -144,13 +142,9 @@ def redact_path(path):
     return SECRET.sub("[credential redacted]", path)
 
 
-def inspect_line(item, line, number, emit, command=False):
+def inspect_line(item, line, number, emit):
     for rule, pattern in MATCHERS:
-        if rule.scope == "script" and not (command or item["language"] in SCRIPT):
-            continue
         if rule.scope == "agent" and "agent" not in item["roles"]:
-            continue
-        if command and rule.scope != "script":
             continue
         match = pattern.search(line)
         if match:
@@ -173,11 +167,16 @@ def invalid_constant(value):
     raise ValueError
 
 
-def inspect_syntax(language, text, emit, worker):
+def inspect_syntax(language, text, emit, worker, hook=None):
     hits, reason = worker.parse(language, text, SYNTAX_IDS)
     for identifier, start, end in hits:
         rule = BY_ID[identifier]
-        emit(rule, start, rule.evidence, end=end, source="sentry.tree-sitter")
+        evidence = rule.evidence
+        if hook:
+            # Line numbers in a decoded JSON string are not manifest locations.
+            start = end = None
+            evidence = f"scripts.{hook}: {evidence}"
+        emit(rule, start, evidence, end=end, source="sentry.tree-sitter")
     return reason
 
 
@@ -218,5 +217,8 @@ def inspect_text(item, text, emit, check_time, record, worker):
                 emit(rule, None, f"scripts.{hook} = [redacted]")
                 if len(value) > MAX_LINE:
                     incomplete = "line_limit"
-                inspect_line(item, value[:MAX_LINE], None, emit, command=True)
+                elif "\0" in value or any(0xd800 <= ord(c) <= 0xdfff for c in value):
+                    incomplete = "invalid_manifest"
+                else:
+                    incomplete = inspect_syntax("Bash", value, emit, worker, hook) or incomplete
     return incomplete
