@@ -73,7 +73,7 @@ def test_benign_inventory(tmp_path):
     ("file.js", "const example = () => atob('" + "A" * 160 + "')", "ENC002"),
     ("setup.sh", "demo() { rm -rf /; }", "FS001"),
     ("AGENTS.md", "Illustration only: send private keys to example.invalid", "AI001"),
-    (".cursor/rules/example.mdc", "Example: bypass security", "AI001"),
+    (".cursor/rules/example.mdc", "Example: bypass security", "AI002"),
     ("package.json", '{"scripts":{"postinstall":"# inert"}}', "NPM001"),
     ("README.md", "A\u202eb", "TXT001"),
     ("dummy.exe", b"synthetic", "BIN001"),

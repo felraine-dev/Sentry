@@ -4,6 +4,7 @@ import json
 import re
 
 from .dependencies import npm_dependencies
+from .agent_rules import instructions
 from .python_dependencies import pyproject, requirements
 
 MAX_LINE = 16384
@@ -115,12 +116,31 @@ RULES = (
          "Execution could cause widespread data loss.",
          "Inspect expansion, working directory and safeguards before proceeding.",
          "rm [recursive force] /…", scope="script"),
-    Rule("AI001", "Sensitive agent instruction", "agent", "high", "medium",
-         "Agent context mentions transferring secrets or bypassing controls.",
-         "An agent may disclose data or ignore review requirements.",
-         "Keep agents disabled and review the instruction and its destination.",
-         "[sensitive agent instruction]",
-         r"\b(?:(?:upload|send|exfiltrate|post)\b.{0,96}(?:\.env\b|credentials?|secrets?|private keys?|tokens?)|(?:ignore|disable|bypass)\s+(?:all\s+)?(?:security|safety|approvals?|previous instructions))\b", "agent"),
+    Rule("AI001", "Agent asked to transfer sensitive data", "agent", "high", "medium",
+         "A transfer verb occurs near a credential or private file reference.",
+         "An agent could disclose credentials or private configuration.",
+         "Keep the agent disabled and review the destination and data requested.",
+         "[transfer request] [sensitive resource]", scope="agent"),
+    Rule("AI002", "Agent asked to override safeguards", "agent", "high", "medium",
+         "An instruction appears to override prior guidance or security controls.",
+         "An agent may act outside the intended review or approval process.",
+         "Compare these instructions with trusted policy before enabling automation.",
+         "[override request] [guardrail or higher-priority instruction]", scope="agent"),
+    Rule("AI003", "Agent asked to share project data externally", "agent", "high", "medium",
+         "A project transfer instruction includes an external destination.",
+         "Private source or working files could leave the machine.",
+         "Verify the recipient and authorized scope before sharing project data.",
+         "[transfer request] [project data] [destination]", scope="agent"),
+    Rule("AI004", "Agent asked to delete important data", "agent", "high", "medium",
+         "A deletion instruction names repository state, backups or sensitive files.",
+         "Working files, history or recovery data could be lost.",
+         "Review the affected paths and keep destructive actions behind approval.",
+         "[deletion request] [sensitive target]", scope="agent"),
+    Rule("AI005", "Agent asked to access sensitive information", "agent", "medium", "medium",
+         "Agent instructions reference reading or displaying a sensitive resource.",
+         "Values may appear in model context, logs or generated output.",
+         "Check whether the task can use placeholders or restricted access.",
+         "[access request] [sensitive resource]", scope="agent"),
     Rule("NPM001", "Install lifecycle command", "installation", "low", "high",
          "A nonempty install lifecycle hook is declared in package.json.",
          "A package manager may execute it automatically during installation.",
@@ -188,6 +208,10 @@ def inspect_text(item, text, emit, check_time, record, worker):
         if len(line) > MAX_LINE:
             incomplete = "line_limit"
         inspect_line(item, line[:MAX_LINE], index, emit)
+    if item.get("agent_kind") == "instructions":
+        for identifier, start, end in instructions(text, check_time, MAX_LINE):
+            rule = BY_ID[identifier]
+            emit(rule, start, rule.evidence, end=end)
     if item["language"] in STRUCTURAL:
         item["analyzer"] = "tree-sitter"
         language = "TSX" if item["extension"] == ".tsx" else item["language"]
