@@ -96,6 +96,8 @@ def directory(parent, components, expected=None):
             current = child
             if expected is None:
                 verify(os.fstat(current), prior)
+            elif os.fstat(current).st_dev != expected.st_dev:
+                raise Rejected("different_device")
         info = checked(os.fstat(current))
         if not stat.S_ISDIR(info.st_mode):
             raise Rejected("directory_required")

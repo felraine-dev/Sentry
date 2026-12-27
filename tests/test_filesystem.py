@@ -92,3 +92,32 @@ def test_reject_empty_root_and_nul(tmp_path):
         for name in ("a\0b", "../file", "stream:alt", "a\\b"):
             with pytest.raises(fs.Rejected):
                 fs.child_fd(parent, name, False)
+
+
+def test_repeated_directory_identity_is_not_descended_twice(tmp_path, monkeypatch):
+    (tmp_path / "folder").mkdir()
+    (tmp_path / "folder" / "item").write_text("example")
+    original = fs.entries
+
+    def repeat_directory(fd):
+        for item in original(fd):
+            yield item
+            if item[0] == "folder":
+                yield item
+
+    monkeypatch.setattr(fs, "entries", repeat_directory)
+    report = scan(tmp_path)
+    assert report["skipped"] == [{"path": "folder", "reason": "repeated_directory"}]
+    assert report["coverage"]["files_found"] == 1
+
+
+def test_abort_releases_enumeration_and_file_handles(tmp_path):
+    folder = tmp_path / "repo"
+    folder.mkdir()
+    for n in range(5):
+        (folder / str(n)).write_text("example")
+    for _ in range(5):
+        result = scan(folder, Limits(max_entries=1))
+        assert result["coverage"]["stopped_reason"] == "entry_limit"
+    renamed = folder.rename(tmp_path / "renamed")
+    assert scan(renamed)["coverage"]["files_found"] == 5

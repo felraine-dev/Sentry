@@ -121,46 +121,54 @@ class _Scan:
         else:
             self.analyzed += 1
 
+    def inspect_entry(self, parent, parts, entry, device, visited):
+        name, identity, attributes = entry
+        self.current = "/".join((*parts, name))
+        if len(self.current) > 1024:
+            raise fs.Rejected("path_length_limit")
+        info = fs.metadata(parent, name, identity, attributes)
+        if info.st_dev != device:
+            raise fs.Rejected("different_device")
+        if stat.S_ISREG(info.st_mode):
+            return self.inspect(parent, name, info)
+        if not stat.S_ISDIR(info.st_mode):
+            raise fs.Rejected("special_file")
+
+        self.directories += 1
+        if name.lower() == ".git":
+            raise fs.Rejected("git_metadata")
+        if len(parts) >= self.limits.max_depth:
+            raise fs.Rejected("depth_limit")
+        if info.st_ino in visited:
+            raise fs.Rejected("repeated_directory")
+        visited.add(info.st_ino)
+        return (*parts, name), info
+
     def walk(self, root, root_info):
         pending = [((), root_info)]
+        visited = {root_info.st_ino}
         while pending:
             parts, expected = pending.pop()
             relative = "/".join(parts) or "."
             self.current = relative
             self.check_time()
             try:
-                with fs.directory(root, parts, expected) as (directory, _):
-                    with closing(fs.entries(directory)) as entries:
-                        for name, identity, attributes in entries:
-                            self.check_time()
-                            if self.entries >= self.limits.max_entries:
-                                self.current = relative
-                                raise StopScan("entry_limit")
-                            self.entries += 1
-                            self.current = "/".join((*parts, name))
-                            try:
-                                fs.validate_name(name)
-                                if len(self.current) > 1024:
-                                    raise fs.Rejected("path_length_limit")
-                                info = fs.metadata(directory, name, identity, attributes)
-                                if info.st_dev != root_info.st_dev:
-                                    self.skip("different_device")
-                                elif stat.S_ISDIR(info.st_mode):
-                                    self.directories += 1
-                                    if name.lower() == ".git":
-                                        self.skip("git_metadata")
-                                    elif len(parts) >= self.limits.max_depth:
-                                        self.skip("depth_limit")
-                                    else:
-                                        pending.append(((*parts, name), info))
-                                elif stat.S_ISREG(info.st_mode):
-                                    self.inspect(directory, name, info)
-                                else:
-                                    self.skip("special_file")
-                            except fs.Rejected as exc:
-                                self.skip(str(exc))
-                            except OSError:
-                                self.skip("entry_io_error")
+                with (fs.directory(root, parts, expected) as (directory, _),
+                      closing(fs.entries(directory)) as entries):
+                    for entry in entries:
+                        self.current = relative
+                        self.check_time()
+                        if self.entries >= self.limits.max_entries:
+                            raise StopScan("entry_limit")
+                        self.entries += 1
+                        try:
+                            child = self.inspect_entry(directory, parts, entry, root_info.st_dev, visited)
+                            if child is not None:
+                                pending.append(child)
+                        except fs.Rejected as exc:
+                            self.skip(str(exc))
+                        except OSError:
+                            self.skip("entry_io_error")
             except fs.Rejected as exc:
                 self.skip(str(exc), relative)
             except OSError:
