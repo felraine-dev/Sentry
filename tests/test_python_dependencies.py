@@ -43,3 +43,44 @@ def test_secret_shaped_name_redacted_before_normalizing(tmp_path):
     report = scan(tmp_path)
     assert report["dependencies"][0]["name"] == "[credential redacted]"
     assert "zzzzzz" not in json.dumps(report).lower()
+
+
+def test_standard_pyproject_sections(tmp_path):
+    (tmp_path / "pyproject.toml").write_text("""
+[project]
+dependencies = ["Demo_Pkg==1.1", "other>=2", "remote @ https://private.invalid/secret"]
+[project.optional-dependencies]
+test = ["extra[feature]==1.0"]
+[build-system]
+requires = ["builder==0.1"]
+build-backend = "never_import_me"
+[dependency-groups]
+dev = ["lint==2", {include-group = "test"}]
+test = ["tester"]
+""")
+    report = scan(tmp_path)
+    assert report["status"] == "complete"
+    rows = report["dependencies"]
+    assert {(r["kind"], r["name"], r["version"]) for r in rows} == {
+        ("project", "demo-pkg", "1.1"), ("project", "other", None),
+        ("project", "remote", None), ("optional", "extra", "1.0"),
+        ("build-system", "builder", "0.1"), ("dependency-group", "lint", "2"),
+        ("dependency-group", "tester", None)}
+    assert len(rows) == 7
+    assert "private.invalid" not in json.dumps(report)
+
+
+@pytest.mark.parametrize("body,why", [
+    ("[project", "invalid_toml"), ("project = 2", "invalid_manifest"),
+    ("project.dependencies = 'bad'", "invalid_manifest"),
+    ("project.dynamic = ['dependencies']", "dynamic_dependencies"),
+    ("[tool.poetry.dependencies]\ndemo = '^2'", "unsupported_dependency"),
+    ("project.dependencies = [42]", "unsupported_dependency"),
+    ("#" * 131073, "toml_size_limit"),
+    ("dependency-groups.test = [{include-group = 'missing'}]", "unsupported_dependency"),
+])
+def test_partial_pyproject(tmp_path, body, why):
+    (tmp_path / "pyproject.toml").write_text(body)
+    result = scan(tmp_path)
+    assert result["skipped"][0]["reason"] == why
+    assert result["status"] == "partial"

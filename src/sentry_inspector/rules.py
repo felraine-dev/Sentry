@@ -4,7 +4,7 @@ import json
 import re
 
 from .dependencies import npm_dependencies
-from .python_dependencies import requirements
+from .python_dependencies import pyproject, requirements
 
 MAX_LINE = 16384
 SCRIPT = {"Python", "JavaScript", "TypeScript", "PowerShell", "Bash"}
@@ -139,6 +139,8 @@ def inspect_text(item, text, emit, check_time, record):
     filename = item["path"].split("/")[-1].lower()
     if filename == "requirements.txt":
         return requirements(text, record, check_time) or incomplete
+    if filename == "pyproject.toml":
+        return pyproject(text, record, check_time) or incomplete
     if item["extension"] != ".json":
         return incomplete
     try:

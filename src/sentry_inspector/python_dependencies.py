@@ -1,10 +1,12 @@
 """Extract Python declarations as data. Never resolve, include or install them."""
 import re
+import tomllib
 
 from packaging.requirements import Requirement
 from packaging.version import Version
 
 MAX_REQUIREMENT = 2048
+MAX_TOML_CHARS = 131072
 COMMENT = re.compile(r"(?<!\S)#")
 HASH = re.compile(r"\s+--hash=(?:sha256|sha384|sha512):[a-fA-F0-9]+(?=\s|$)")
 
@@ -60,3 +62,50 @@ def requirements(text, record, check_time):
         pending = ""
         discard = False
     return "unsupported_dependency" if pending or discard else incomplete
+
+
+def pyproject(text, record, check_time):
+    """Read standardized static tables only. Do not load build backends."""
+    if len(text) > MAX_TOML_CHARS:
+        return "toml_size_limit"
+    try:
+        document = tomllib.loads(text)
+    except (ValueError, RecursionError, OverflowError):
+        return "invalid_toml"
+    check_time()
+    project = document.get("project", {})
+    build = document.get("build-system", {})
+    groups = document.get("dependency-groups", {})
+    if not all(isinstance(table, dict) for table in (project, build, groups)):
+        return "invalid_manifest"
+    optional = project.get("optional-dependencies", {})
+    dynamic = project.get("dynamic", [])
+    if not isinstance(optional, dict) or not isinstance(dynamic, list):
+        return "invalid_manifest"
+
+    incomplete = None
+    if "dependencies" in dynamic or "optional-dependencies" in dynamic:
+        incomplete = "dynamic_dependencies"
+    tools = document.get("tool", {})
+    if isinstance(tools, dict) and isinstance(tools.get("poetry"), dict):
+        if tools["poetry"].keys() & {"dependencies", "dev-dependencies", "group"}:
+            incomplete = "unsupported_dependency"
+    sections = [
+        ("project", project.get("dependencies", [])),
+        ("build-system", build.get("requires", [])),
+    ]
+    sections.extend(("optional", values) for values in optional.values())
+    sections.extend(("dependency-group", values) for values in groups.values())
+    for kind, values in sections:
+        if not isinstance(values, list):
+            incomplete = "invalid_manifest"
+            continue
+        for value in values:
+            check_time()
+            if (kind == "dependency-group" and isinstance(value, dict)
+                    and value.keys() == {"include-group"}
+                    and isinstance(value["include-group"], str) and value["include-group"] in groups):
+                # Each group is already inventoried once. Never expand a graph.
+                continue
+            incomplete = declaration(value, kind, record) or incomplete
+    return incomplete
