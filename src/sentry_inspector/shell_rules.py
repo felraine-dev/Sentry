@@ -30,15 +30,39 @@ def command(node, ps):
     return name, args
 
 
-def streams_download(name, args):
+def streams_download(name, args, ps):
     if name not in DOWNLOAD or not args:
         return False
     if name == b"curl" and any(x in (b"-o", b"--output", b"-O", b"--remote-name") for x in args):
         return False
-    if name == b"wget":
+    if name == b"wget" and not ps:
         return any(x.endswith(b"O-") or x == b"--output-document=-" for x in args) or (
             b"-O" in args and b"-" in args)
     return not any(x.lower() == b"-outfile" for x in args)
+
+
+def evaluates_download(node):
+    """Accept only a single nested command, optionally followed by .Content."""
+    elements = field(node, "command_elements")
+    if elements is None:
+        return False
+    inputs = [n for n in elements.named_children if n.type != "command_argument_sep"]
+    if len(inputs) != 1:
+        return False
+    current = inputs[0]
+    wrappers = {"array_literal_expression", "unary_expression", "parenthesized_expression",
+                "pipeline", "pipeline_chain"}
+    for _ in range(8):
+        if current.type == "command":
+            name, args = command(current, True)
+            return streams_download(name, args, True)
+        if current.type == "member_access" and current.named_child_count == 2:
+            if raw(current.named_child(1)).lower() != b"content":
+                return False
+        elif current.type not in wrappers or current.named_child_count != 1:
+            return False
+        current = current.named_child(0)
+    return False
 
 
 def reads_script(name, args):
@@ -73,13 +97,13 @@ def analyze(nodes, ps):
                 if downloaded and reads_script(name, args):
                     yield "RUN001", node
                     break
-                downloaded = streams_download(name, args)
+                downloaded = streams_download(name, args, ps)
         elif node.type == "command":
             name, args = command(node, ps)
             if not args:
                 continue
             if (ps and name in EVALUATE) or (not ps and name == b"eval"):
-                yield "RUN002", node
+                yield ("RUN006" if ps and evaluates_download(node) else "RUN002"), node
             if root_removal(name, args, ps):
                 yield ("FS002" if ps else "FS001"), node
             if name in POWERSHELL or (ps and name == b"start-process"):

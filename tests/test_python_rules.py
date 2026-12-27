@@ -64,3 +64,15 @@ def test_encoded_literal_is_never_echoed(tmp_path):
     report = scan(tmp_path)
     assert [f["rule_id"] for f in report["findings"]] == ["ENC002"]
     assert payload not in json.dumps(report)
+
+
+def test_keyword_order_preserves_actual_command_operand(tmp_path):
+    (tmp_path / "sample.py").write_text("""
+def demo(user):
+    subprocess.run(shell=True, args="echo demo")
+    subprocess.run(shell=True, args=user)
+    shutil.rmtree(ignore_errors=True, path="/")
+""")
+    report = scan(tmp_path)
+    assert [(f["rule_id"], f["line_start"]) for f in report["findings"]] == [
+        ("RUN004", 4), ("FS002", 5)]

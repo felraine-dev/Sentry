@@ -50,6 +50,28 @@ def evaluated_input(arg, aliases):
     return "RUN002"
 
 
+def primary_input(args, name):
+    """Use the actual operand even when options precede it in a keyword call."""
+    if args[0].type != "keyword_argument":
+        return unwrap(args[0])
+    if name in PROCESS:
+        key = b"args"
+    elif name == b"shutil.rmtree":
+        key = b"path"
+    elif name in DECODERS:
+        key = b"s"
+    elif name == b"os.system":
+        key = b"command"
+    elif name in (b"pickle.load", b"pickle.loads", b"_pickle.loads"):
+        key = b"file" if name == b"pickle.load" else b"data"
+    else:
+        return None
+    for opt in args:
+        if opt.type == "keyword_argument" and raw(field(opt, "name")) == key:
+            return unwrap(field(opt, "value"))
+    return None
+
+
 def analyze(nodes):
     aliases = {}
     for node in nodes:
@@ -61,9 +83,7 @@ def analyze(nodes):
         args = arguments(node)
         if not args:
             continue
-        arg = unwrap(args[0])
-        if arg is not None and arg.type == "keyword_argument":
-            arg = field(arg, "value")
+        arg = primary_input(args, name)
         if arg is None:
             continue
         if name in (b"exec", b"eval", b"builtins.eval", b"builtins.exec"):

