@@ -1,0 +1,153 @@
+"""Explicit, anonymous GitHub snapshot ingestion. No Git, cookies, proxies or arbitrary URLs."""
+from contextlib import contextmanager
+from hashlib import sha256
+from http.client import HTTPSConnection, HTTPException
+from ipaddress import ip_address
+import re
+import socket
+import ssl
+import tempfile
+from time import monotonic
+
+from .filesystem import Rejected
+from .scanner import Limits, scan_snapshot
+
+API = "api.github.com"
+CODELOAD = "codeload.github.com"
+URL = re.compile(
+    r"https://github\.com/([a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)/([a-z0-9_.-]{1,104})/?",
+    re.ASCII | re.IGNORECASE,
+)
+
+
+def repository(url):
+    match = URL.fullmatch(url)
+    if not match:
+        raise Rejected("invalid_github_url")
+    owner, name = match.groups()
+    if name.lower().endswith(".git"):
+        name = name[:-4]
+    if not name or name in (".", "..") or len(name) > 100 or "--" in owner:
+        raise Rejected("invalid_github_url")
+    return f"{owner}/{name}"
+
+
+def remaining(deadline):
+    seconds = deadline - monotonic()
+    if seconds <= 0:
+        raise Rejected("download_timeout")
+    return min(8.0, seconds)
+
+
+def addresses(host):
+    if host not in (API, CODELOAD):
+        raise Rejected("untrusted_github_host")
+    endpoints = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    for family, _, _, _, address in endpoints:
+        ip = ip_address(address[0])
+        if (family not in (socket.AF_INET, socket.AF_INET6) or address[1] != 443
+                or not ip.is_global or ip.is_multicast or ip.is_reserved
+                or getattr(ip, "ipv4_mapped", None) is not None):
+            raise Rejected("non_public_destination")
+    return endpoints
+
+
+class PublicHTTPS(HTTPSConnection):
+    """Connect to the actual validated address, retaining hostname verification and SNI."""
+
+    def __init__(self, host, deadline):
+        self.deadline = deadline
+        self.tls = ssl.create_default_context()
+        super().__init__(host, timeout=remaining(deadline), context=self.tls)
+
+    def connect(self):
+        for family, socktype, proto, _, address in addresses(self.host):
+            with socket.socket(family, socktype, proto) as sock:
+                sock.settimeout(remaining(self.deadline))
+                try:
+                    sock.connect(address)
+                except OSError:
+                    continue
+                sock.settimeout(remaining(self.deadline))
+                self.sock = self.tls.wrap_socket(sock, server_hostname=self.host)
+                return
+        raise OSError("connection_failed")
+
+
+@contextmanager
+def request(host, path, deadline):
+    connection = PublicHTTPS(host, deadline)
+    try:
+        connection.request("GET", path, headers={
+            "User-Agent": "Sentry-Repository-Inspector/0.1",
+            "Accept": "application/vnd.github+json" if host == API else "application/zip",
+            "Accept-Encoding": "identity",
+        })
+        with connection.getresponse() as response:
+            remaining(deadline)
+            if response.status == 404:
+                raise Rejected("github_not_found_or_private")
+            if response.status in (403, 429):
+                raise Rejected("github_access_or_rate_limit")
+            yield response
+    finally:
+        connection.close()
+
+
+def copy_zip(response, stream, limit, deadline):
+    if response.status != 200:
+        raise Rejected("github_download_failed")
+    if response.getheader("Content-Encoding", "identity").lower() != "identity":
+        raise Rejected("unexpected_content_encoding")
+    length = response.getheader("Content-Length")
+    if length is not None:
+        if (not re.fullmatch(r"[0-9]{1,16}", length)
+                or response.getheader("Transfer-Encoding") is not None):
+            raise Rejected("invalid_download_length")
+        length = int(length)
+        if length > limit:
+            raise Rejected("download_size_limit")
+    digest = sha256()
+    size = 0
+    while True:
+        remaining(deadline)
+        chunk = response.read1(min(65536, limit + 1 - size))
+        if not chunk:
+            break
+        size += len(chunk)
+        if size > limit:
+            raise Rejected("download_size_limit")
+        digest.update(chunk)
+        stream.write(chunk)
+    remaining(deadline)
+    if not size or (length is not None and size != length):
+        raise Rejected("incomplete_download")
+    return size, digest.hexdigest()
+
+
+def download(repo, stream, limits, deadline):
+    # The API generates one redirect. Never use an arbitrary Location as a request target.
+    with request(API, f"/repos/{repo}/zipball/HEAD", deadline) as response:
+        location = response.getheader("Location", "")
+        expected = f"https://{CODELOAD}/{repo}/legacy.zip/HEAD"
+        if response.status != 302 or not location.isascii() or location.lower() != expected.lower():
+            raise Rejected("untrusted_github_redirect")
+    with request(CODELOAD, f"/{repo}/legacy.zip/HEAD", deadline) as response:
+        return copy_zip(response, stream, limits.max_download_bytes, deadline)
+
+
+def scan_github(url, limits=Limits()):
+    repo = repository(url)
+    start = monotonic()
+    try:
+        with tempfile.TemporaryDirectory(prefix="sentry-") as private:
+            with tempfile.TemporaryFile(mode="w+b", dir=private) as stream:
+                size, digest = download(repo, stream, limits, start + limits.max_seconds)
+                result = scan_snapshot(stream, limits, start=start)
+    except TimeoutError:
+        raise Rejected("download_timeout") from None
+    except (OSError, HTTPException):
+        raise Rejected("github_network_or_storage_error") from None
+    result["source"] = dict(kind="github", repository=repo, ref="HEAD",
+                            download_bytes=size, archive_sha256=digest)
+    return result
