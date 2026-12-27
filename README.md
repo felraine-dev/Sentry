@@ -40,17 +40,47 @@ py -3.14 -I -m venv .venv
 .\.venv\Scripts\python.exe -I tests\measure.py
 ~~~
 
-Only run these development commands from a trusted Sentry checkout. Tests generate disposable fixtures, including hard links and junctions. No target project is imported. See [validation](docs/validation.md) for results, methodology and limits.
+Only run these development commands from a trusted Sentry checkout. Tests generate disposable fixtures, including hard links and junctions. No target project is imported. The OSV tests use synthetic responses and do not contact the service.
 
-## Further reading
+## Dependency inventory
 
-[Competitive analysis](docs/competitive-analysis.md) · [Threat model](docs/threat-model.md) · [Architecture](docs/architecture.md) · [Branding](docs/branding.md)
-
-There is no GitHub download, dependency lookup, persistent history, desktop UI or installer in this phase. Choose an open-source license before public distribution.
-
-## Phase 2 preview
 The JSON dependencies array lists npm declarations and package-lock v2/v3 entries separately. Only plain numeric major.minor.patch npm versions are recognized as exact. The default --max-dependencies limit is 10,000 entries.
 
 Python requirements.txt entries use PyPA packaging. Sentry normalizes names and records single public == pins. Ranges, wildcards, local versions and named direct URLs remain unresolved. Markers are flagged as conditional and never evaluated. Options, includes, unsupported lines and declarations over 2,048 characters cause partial coverage. No package manager, included path or URL is invoked. Raw specifications are omitted. Exact versions start unchecked.
 
 For pyproject.toml, Sentry inventories static project dependencies, optional extras, build-system requirements and dependency groups. Groups are visited once without expanding includes. The TOML parser accepts at most 131,072 characters. Dynamic declarations and Poetry-specific dependency tables are reported as incomplete. Other tool-specific tables are outside coverage. These entries describe possible requirements, not an installed environment.
+
+## Optional OSV advisory checks
+
+Normal scans and previews are offline. Replace the example path with the local folder you want to inspect. Start by reviewing the exact versions available for lookup.
+
+~~~powershell
+$target = 'F:\Path\To\Repository'
+.\.venv\Scripts\python.exe -I sentry.py scan $target --osv-preview
+~~~
+
+Choose only public packages whose names and versions you are willing to disclose. Sentry cannot determine whether an internal package shares a name with a public package. Private coordinates can appear in your local preview. Never paste a command supplied by a repository.
+
+The example below works only when the preview contains both example coordinates. Replace them with your selections. Repeat --osv for up to 50 entries. The complete selection is checked against a fresh scan before any request. An unknown label cancels the request. No wildcard or automatic approval is supported.
+
+~~~powershell
+.\.venv\Scripts\python.exe -I sentry.py scan $target --osv 'PyPI:jinja2@2.4.1' --osv 'npm:lodash@4.17.20' --format json
+~~~
+
+**What leaves your machine** — Sentry sends each selected ecosystem, package name and exact version to [OSV querybatch](https://google.github.io/osv.dev/post-v1-querybatch/) over HTTPS. Additional pages use OSV-issued page tokens. OSV can see normal connection metadata such as your IP address. No source files, paths, credentials, markers, registry URLs or manifests are included. Selected names can remain in shell history.
+
+### Reading schema 1.1
+
+| Dependency status | Meaning |
+|---|---|
+| unresolved | No supported exact version, so no request for this entry |
+| unchecked | Exact version not selected or outside supported coordinate syntax |
+| matched | OSV returned advisory IDs for this package version |
+| no_known_match | OSV completed the query and reported no known matches |
+| lookup_failed | Incomplete, malformed, unavailable or over-limit response |
+
+The offline preview is in osv_preview. For selected rows, osv_key points to an entry in osv.results. Matching rows share the full advisory ID list. OSV001 groups each coordinate by manifest path and includes up to three references. Its informational label means advisory severity was not retrieved. Verify package origin, applicability and actual usage before taking action. A match does not prove installation or exploitability.
+
+The online step follows the local scan and has its own cooperative 15-second budget, five-second socket timeout, three-page cap, 1 MiB response limit per page and 500 IDs per coordinate. Redirects are rejected. A failed lookup or truncated findings list causes partial status and exit 1 while preserving local results. Check osv.omitted_findings if the findings limit was reached. Invalid selections return exit 2. Local coverage.duration_ms excludes online time.
+
+GitHub downloads, persistent history, the desktop UI and installer are still in development.
