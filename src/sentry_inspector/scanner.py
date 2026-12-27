@@ -12,6 +12,7 @@ from .classify import classify
 from .rules import BY_ID, inspect_text, redact_path
 
 WARNING = "Findings are review signals. No findings does not establish repository safety."
+SCHEMA_VERSION = "1.1"
 
 
 @dataclass(frozen=True)
@@ -56,12 +57,7 @@ class _Scan:
     def emit(self, rule, line, evidence):
         if len(self.findings) >= self.limits.max_findings:
             raise StopScan("finding_limit")
-        finding = asdict(rule)
-        del finding["pattern"], finding["scope"]
-        finding.update(id=f"F{len(self.findings) + 1:06}", path=self.current,
-                       line_start=line, line_end=line, evidence=evidence,
-                       source="sentry.builtin", references=[])
-        self.findings.append(finding)
+        self.findings.append(rule.finding(len(self.findings) + 1, self.current, line, evidence))
 
     def record(self, name, version, kind, *, ecosystem="npm", conditional=False):
         self.check_time()
@@ -186,7 +182,7 @@ class _Scan:
             bytes_read=self.bytes_read, skipped_entries=len(self.skipped),
             stopped_reason=stopped, duration_ms=round((monotonic() - self.start) * 1000, 2),
         )
-        return dict(schema_version="1.0", status="partial" if self.skipped else "complete",
+        return dict(schema_version=SCHEMA_VERSION, status="partial" if self.skipped else "complete",
                     warning=WARNING, limits=asdict(self.limits), coverage=coverage,
                     dependencies=self.dependencies, inventory=inventory, skipped=self.skipped, findings=self.findings)
 

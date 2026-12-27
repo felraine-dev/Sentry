@@ -1,5 +1,5 @@
 """Trusted, bounded lexical rules. Never echo captured text."""
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import json
 import re
 
@@ -24,8 +24,21 @@ class Rule:
     pattern: str = ""
     scope: str = "text"
 
+    def finding(self, number, path, line, evidence, *, source="sentry.builtin", references=()):
+        result = asdict(self)
+        del result["pattern"], result["scope"]
+        result.update(id=f"F{number:06}", path=path, line_start=line, line_end=line,
+                      evidence=evidence, source=source, references=list(references))
+        return result
+
 
 RULES = (
+    Rule("OSV001", "Known advisory for an exact package version", "dependencies",
+         "informational", "high",
+         "OSV returned advisory IDs for this coordinate. Advisory severity was not retrieved.",
+         "If this version is used, it may expose the project to a known issue.",
+         "Verify the package source and applicability, then review the advisory for fixes.",
+         "[OSV match]", scope="online"),
     Rule("TXT001", "Bidirectional control character", "unicode", "medium", "high",
          "A direction control can change the displayed order of text.",
          "Reviewers may read a different sequence than the parser.",

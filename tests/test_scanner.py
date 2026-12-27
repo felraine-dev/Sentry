@@ -100,7 +100,7 @@ def test_no_disclosure(tmp_path, capsys):
         output = capsys.readouterr().out
         assert all(token not in output for token in (secret, "<script>", "\u202e", str(tmp_path)))
     report = json.loads(output)
-    assert report["schema_version"] == "1.0"
+    assert report["schema_version"] == "1.1"
     assert signals(report) == {"SEC001", "TXT001"}
     assert len({f["id"] for f in report["findings"]}) == 2
     assert {f["line_start"] for f in report["findings"]} == {2}
