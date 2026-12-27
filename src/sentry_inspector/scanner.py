@@ -20,6 +20,7 @@ class Limits:
     max_total_bytes: int = 67108864
     max_depth: int = 32
     max_seconds: int = 30
+    max_dependencies: int = 10000
     max_findings: int = 2000
 
     def __post_init__(self):
@@ -37,6 +38,7 @@ class _Scan:
         self.limits = limits
         self.start = monotonic()
         self.files = []
+        self.dependencies = []
         self.findings = []
         self.skipped = []
         self.directories = self.entries = self.analyzed = self.bytes_read = 0
@@ -58,6 +60,15 @@ class _Scan:
                        line_start=line, line_end=line, evidence=evidence,
                        source="sentry.builtin", references=[])
         self.findings.append(finding)
+
+    def record(self, name, version, kind):
+        self.check_time()
+        if len(self.dependencies) >= self.limits.max_dependencies:
+            raise StopScan("dependency_limit")
+        self.dependencies.append(dict(
+            ecosystem="npm", name=redact_path(name), version=version, kind=kind,
+            path=redact_path(self.current), status="unchecked" if version else "unresolved",
+        ))
 
     def inspect(self, path, info):
         if len(self.files) >= self.limits.max_files:
@@ -89,7 +100,7 @@ class _Scan:
             text = data.decode("utf-8-sig")
         except UnicodeDecodeError:
             return self.skip("non_utf8")
-        reason = inspect_text(item, text, self.emit, self.check_time)
+        reason = inspect_text(item, text, self.emit, self.check_time, self.record)
         if reason:
             self.skip(reason)
         else:
@@ -169,7 +180,7 @@ class _Scan:
         )
         return dict(schema_version="1.0", status="partial" if self.skipped else "complete",
                     warning=WARNING, limits=asdict(self.limits), coverage=coverage,
-                    inventory=inventory, skipped=self.skipped, findings=self.findings)
+                    dependencies=self.dependencies, inventory=inventory, skipped=self.skipped, findings=self.findings)
 
 
 def scan(path, limits=Limits()):

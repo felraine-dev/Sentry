@@ -47,3 +47,6 @@ Only run these development commands from a trusted Sentry checkout. Tests genera
 [Competitive analysis](docs/competitive-analysis.md) · [Threat model](docs/threat-model.md) · [Architecture](docs/architecture.md) · [Branding](docs/branding.md)
 
 There is no GitHub download, dependency lookup, persistent history, desktop UI or installer in this phase. Choose an open-source license before public distribution.
+
+## Phase 2 preview
+The JSON dependencies array lists npm declarations and package-lock v2/v3 entries separately. Only plain numeric major.minor.patch versions are recognized as exact. Other specifications are unresolved and omitted from output. Exact versions are unchecked. No package manager or network lookup runs. The default --max-dependencies limit is 10,000 entries.

@@ -36,7 +36,7 @@ def test_benign_inventory(tmp_path):
         "setup.ps1": "# Start-Process app",
         "README.md": "Review",
         "package.json": '{"scripts":{"test":"example"}}',
-        "package-lock.json": "{}",
+        "package-lock.json": '{"lockfileVersion":3,"packages":{"":{}}}',
         "pyproject.toml": "[project]",
         "requirements.txt": "example==0.0",
         ".github/copilot-instructions.md": "Use type hints",

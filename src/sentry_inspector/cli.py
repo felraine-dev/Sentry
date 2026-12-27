@@ -18,6 +18,10 @@ def print_report(report):
     print(f"{c['files_found']} files, {c['directories_found']} directories, "
           f"{c['text_files_analyzed']} text files analyzed, {c['bytes_read']} bytes read")
     print(f"{len(report['findings'])} findings, {c['skipped_entries']} skipped entries")
+    if report["dependencies"]:
+        unresolved = sum(d["version"] is None for d in report["dependencies"])
+        print(f"{len(report['dependencies'])} npm entries, {unresolved} unresolved. "
+              "No vulnerability lookups performed.")
     for f in report["findings"]:
         location = quoted(f["path"])
         if f["line_start"]:

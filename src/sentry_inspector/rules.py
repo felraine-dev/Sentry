@@ -3,6 +3,8 @@ from dataclasses import dataclass
 import json
 import re
 
+from .dependencies import npm_dependencies
+
 MAX_LINE = 16384
 SCRIPT = {"Python", "JavaScript", "TypeScript", "PowerShell", "Bash"}
 
@@ -125,7 +127,7 @@ def invalid_constant(value):
     raise ValueError
 
 
-def inspect_text(item, text, emit, check_time):
+def inspect_text(item, text, emit, check_time, record):
     incomplete = None
     for index, line in enumerate(text.split("\n"), 1):
         if index % 128 == 0:
@@ -139,7 +141,10 @@ def inspect_text(item, text, emit, check_time):
         obj = json.loads(text, object_pairs_hook=unique_object, parse_constant=invalid_constant)
     except (ValueError, RecursionError):
         return "invalid_json"
-    if item["path"].split("/")[-1].lower() == "package.json":
+    filename = item["path"].split("/")[-1].lower()
+    if filename in {"package.json", "package-lock.json"}:
+        incomplete = npm_dependencies(filename, obj, record) or incomplete
+    if filename == "package.json":
         if not isinstance(obj, dict) or not isinstance(obj.get("scripts", {}), dict):
             return "invalid_manifest"
         for hook in ("preinstall", "install", "postinstall", "prepare"):
