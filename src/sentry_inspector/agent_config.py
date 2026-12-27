@@ -4,6 +4,8 @@ import re
 import tomllib
 from urllib.parse import urlsplit
 
+from .agent_rules import instructions
+
 LIMIT = 131072
 MAX_OBJECTS = 256
 TOKEN_FIELD = re.compile(r"token|secret|password|authorization|api[-_]?key|private[-_]?key", re.I)
@@ -45,6 +47,12 @@ def array(obj):
 
 def server(config, signal):
     mapping(config)
+    for key in ("env", "headers", "http_headers"):
+        for name, value in mapping(config.get(key, {})).items():
+            if not isinstance(value, str):
+                raise ValueError
+            if TOKEN_FIELD.search(name) and value.strip() and not VARIABLE.fullmatch(value.strip()):
+                signal("MCP004")
     if config.get("enabled") is False or config.get("disabled") is True:
         return
     if "command" in config:
@@ -62,12 +70,6 @@ def server(config, signal):
         signal("MCP003")
     if "command" not in config and "url" not in config:
         raise ValueError
-    for key in ("env", "headers", "http_headers"):
-        for name, value in mapping(config.get(key, {})).items():
-            if not isinstance(value, str):
-                raise ValueError
-            if TOKEN_FIELD.search(name) and value.strip() and not VARIABLE.fullmatch(value.strip()):
-                signal("MCP004")
 
 
 def claude(config, signal, check_time):
@@ -83,7 +85,12 @@ def claude(config, signal, check_time):
                     signal("AI007")
                 elif mode == "http" and remote(hook.get("url")):
                     signal("AI008")
-                elif mode not in ("http", "prompt", "agent"):
+                elif mode in ("prompt", "agent") and isinstance(hook.get("prompt"), str):
+                    if len(hook["prompt"]) > 16384:
+                        raise ValueError
+                    for identifier, _, _ in instructions(hook["prompt"], check_time, 16384):
+                        signal(identifier)
+                elif mode != "http":
                     raise ValueError
 
 

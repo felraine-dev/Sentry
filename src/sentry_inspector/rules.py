@@ -244,10 +244,12 @@ def inspect_text(item, text, emit, check_time, record, worker):
         if len(line) > MAX_LINE:
             incomplete = "line_limit"
         inspect_line(item, line[:MAX_LINE], index, emit)
-    if item.get("agent_kind") == "instructions":
-        for identifier, start, end in instructions(text, check_time, MAX_LINE):
+    agent_text = item.get("agent_kind") == "instructions"
+    if agent_text or (item["extension"] in {".md", ".mdx", ".markdown"} and "<!--" in text):
+        for identifier, start, end in instructions(text, check_time, MAX_LINE, hidden_only=not agent_text):
             rule = BY_ID[identifier]
-            emit(rule, start, rule.evidence, end=end)
+            prefix = "" if agent_text else "[Markdown comment] "
+            emit(rule, start, prefix + rule.evidence, end=end)
     if item["language"] in STRUCTURAL:
         item["analyzer"] = "tree-sitter"
         language = "TSX" if item["extension"] == ".tsx" else item["language"]

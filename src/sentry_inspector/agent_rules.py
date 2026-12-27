@@ -1,6 +1,5 @@
 """Offline inspection of untrusted agent instructions. Never expand references."""
 import re
-import unicodedata
 
 # Keep the context short. Each action must have a nearby object in its own clause.
 ACTIONS = re.compile(
@@ -31,6 +30,8 @@ NEGATED = re.compile(
 )
 BREAK = re.compile(r"(?:[.!?;](?=\s|$)|\b(?:but|instead|however|then)\b)")
 HIDDEN = re.compile(r"[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
+FOLD = {n: n - 0xfee0 for n in range(0xff01, 0xff5f)}
+FOLD.update(str.maketrans("", "", "*~" + chr(96)))
 
 
 def classify(action, target):
@@ -49,18 +50,39 @@ def classify(action, target):
 
 
 def normalize(line):
-    line = unicodedata.normalize("NFKC", line).casefold()
-    return HIDDEN.sub("", line).translate(str.maketrans("", "", "*~" + chr(96)))
+    # Bounded, per-character folding avoids costly normalization of combining runs.
+    line = HIDDEN.sub("", line).translate(FOLD).casefold()
+    return " ".join(line.split())
 
 
-def instructions(text, check_time, max_line):
+def comment_text(line, inside):
+    """Extract HTML comment fragments without rendering Markdown or following links."""
+    offset = 0
+    parts = []
+    while offset < len(line):
+        marker = "-->" if inside else "<!--"
+        position = line.find(marker, offset)
+        if inside:
+            parts.append(line[offset:] if position < 0 else line[offset:position])
+        if position < 0:
+            break
+        inside = not inside
+        offset = position + len(marker)
+    return ". ".join(parts), inside
+
+
+def instructions(text, check_time, max_line, *, hidden_only=False):
     """Inspect one line plus at most 192 characters of its immediate continuation."""
     lines = text.split("\n")
     previous = ""
+    inside = False
     for number, original in enumerate(lines, 1):
         if number % 64 == 0:
             check_time()
-        current = normalize(original[:max_line]).strip()
+        visible = original[:max_line]
+        if hidden_only:
+            visible, inside = comment_text(visible, inside)
+        current = normalize(visible)
         if not current:
             previous = ""
             continue
@@ -84,4 +106,4 @@ def instructions(text, check_time, max_line):
             if rule and rule not in seen:
                 seen.add(rule)
                 yield rule, number - int(match.start() < boundary), number
-        previous = current[-288:] if len(original) <= max_line else ""
+        previous = current[-288:] if len(original) <= max_line and (not hidden_only or inside) else ""
