@@ -1,7 +1,7 @@
 """Inventory and report orchestration. The public API is scan(path, limits)."""
 from collections import Counter
+from contextlib import closing
 from dataclasses import asdict, dataclass
-import os
 import stat
 from time import monotonic
 
@@ -79,7 +79,12 @@ class _Scan:
             row["conditional"] = True
         self.dependencies.append(row)
 
-    def inspect(self, path, info):
+    def account(self, count):
+        # Even discarded reads consume budget if an entry changes mid-scan.
+        self.bytes_read += count
+        self.check_time()
+
+    def inspect(self, directory, name, info):
         if len(self.files) >= self.limits.max_files:
             raise StopScan("file_limit")
         item = classify(self.current, info.st_size)
@@ -95,8 +100,7 @@ class _Scan:
             return self.skip("file_size_limit")
         if info.st_size > self.limits.max_total_bytes - self.bytes_read:
             return self.skip("total_size_limit")
-        data = fs.read_file(path, info, self.limits.max_file_bytes)
-        self.bytes_read += len(data)
+        data = fs.read_file(directory, name, info, self.limits.max_file_bytes, self.account)
         self.check_time()
         if data.startswith((b"MZ", b"\x7fELF")):
             if "executable" not in item["roles"]:
@@ -118,46 +122,45 @@ class _Scan:
             self.analyzed += 1
 
     def walk(self, root, root_info):
-        pending = [(root, root_info, 0)]
+        pending = [((), root_info)]
         while pending:
-            directory, expected, depth = pending.pop()
-            relative = directory.relative_to(root).as_posix()
+            parts, expected = pending.pop()
+            relative = "/".join(parts) or "."
             self.current = relative
             self.check_time()
             try:
-                fs.verify(fs.metadata(directory), expected)
-                with os.scandir(directory) as entries:
-                    for entry in entries:
-                        self.current = (directory / entry.name).relative_to(root).as_posix()
-                        self.check_time()
-                        if self.entries >= self.limits.max_entries:
-                            raise StopScan("entry_limit")
-                        self.entries += 1
-                        try:
-                            fs.validate_name(entry.name)
-                            path = directory / entry.name
-                            if len(self.current) > 1024:
-                                self.skip("path_length_limit")
-                                continue
-                            info = fs.metadata(path)
-                            if info.st_dev != root_info.st_dev:
-                                self.skip("different_device")
-                            elif stat.S_ISDIR(info.st_mode):
-                                self.directories += 1
-                                if entry.name.lower() == ".git":
-                                    self.skip("git_metadata")
-                                elif depth >= self.limits.max_depth:
-                                    self.skip("depth_limit")
+                with fs.directory(root, parts, expected) as (directory, _):
+                    with closing(fs.entries(directory)) as entries:
+                        for name, identity, attributes in entries:
+                            self.check_time()
+                            if self.entries >= self.limits.max_entries:
+                                self.current = relative
+                                raise StopScan("entry_limit")
+                            self.entries += 1
+                            self.current = "/".join((*parts, name))
+                            try:
+                                fs.validate_name(name)
+                                if len(self.current) > 1024:
+                                    raise fs.Rejected("path_length_limit")
+                                info = fs.metadata(directory, name, identity, attributes)
+                                if info.st_dev != root_info.st_dev:
+                                    self.skip("different_device")
+                                elif stat.S_ISDIR(info.st_mode):
+                                    self.directories += 1
+                                    if name.lower() == ".git":
+                                        self.skip("git_metadata")
+                                    elif len(parts) >= self.limits.max_depth:
+                                        self.skip("depth_limit")
+                                    else:
+                                        pending.append(((*parts, name), info))
+                                elif stat.S_ISREG(info.st_mode):
+                                    self.inspect(directory, name, info)
                                 else:
-                                    pending.append((path, info, depth + 1))
-                            elif stat.S_ISREG(info.st_mode):
-                                self.inspect(path, info)
-                            else:
-                                self.skip("special_file")
-                        except fs.Rejected as exc:
-                            self.skip(str(exc))
-                        except OSError:
-                            self.skip("entry_io_error")
+                                    self.skip("special_file")
+                            except fs.Rejected as exc:
+                                self.skip(str(exc))
+                            except OSError:
+                                self.skip("entry_io_error")
             except fs.Rejected as exc:
                 self.skip(str(exc), relative)
             except OSError:
@@ -166,10 +169,10 @@ class _Scan:
         self.check_time()
 
     def run(self, root):
-        path, info = fs.root_path(root)
         stopped = None
         try:
-            self.walk(path, info)
+            with fs.open_root(root) as (directory, info):
+                self.walk(directory, info)
         except StopScan as exc:
             stopped = str(exc)
             self.skip(stopped)

@@ -1,7 +1,6 @@
 """Synthetic input only. No sample is imported or executed."""
 import json
 import os
-from pathlib import Path
 import stat
 from types import SimpleNamespace
 
@@ -225,15 +224,15 @@ def test_file_symlink(tmp_path):
 
 
 def test_link_metadata_prevents_open(tmp_path, monkeypatch):
-    sample = put(tmp_path, "alias", "synthetic")
-    original = Path.lstat
+    put(tmp_path, "alias", "synthetic")
+    original = scanner.fs.metadata
 
-    def simulate_link(path):
-        if path == sample:
-            return SimpleNamespace(st_mode=stat.S_IFLNK)
-        return original(path)
+    def simulate_link(directory, name, *args):
+        if name == "alias":
+            return scanner.fs.checked(SimpleNamespace(st_mode=stat.S_IFLNK))
+        return original(directory, name, *args)
 
-    monkeypatch.setattr(Path, "lstat", simulate_link)
+    monkeypatch.setattr(scanner.fs, "metadata", simulate_link)
     monkeypatch.setattr(scanner.fs, "read_file", lambda *args: pytest.fail("opened link"))
     assert reasons(scan(tmp_path)) == {"link_or_reparse_point"}
 
