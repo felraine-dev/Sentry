@@ -2,7 +2,7 @@
 
 **Inspect before you execute.**
 
-Sentry is a local-first repository inspector for developers deciding what to review before an install. This Windows-tested Python prototype inventories a local folder and identifies patterns for human review without running repository code. Scans default to offline analysis. A report with zero findings does not establish safety.
+Sentry is a local-first repository inspector for developers deciding what to review before an install. Inspect a local directory offline or explicitly request a public GitHub snapshot. Analysis runs on your machine without executing repository code. A report with zero findings does not establish safety.
 
 ## Run from PowerShell
 
@@ -24,6 +24,32 @@ On a fresh trusted clone, use a trusted Python installation and create the envir
 py -3.14 -I -m venv .venv
 .\.venv\Scripts\python.exe -I -m pip install --only-binary=:all: "packaging>=26,<27" "pytest>=8.4,<10" tree-sitter==0.27.0 tree-sitter-python==0.25.0 tree-sitter-javascript==0.25.0 tree-sitter-typescript==0.23.2 tree-sitter-bash==0.25.1 tree-sitter-powershell==0.26.4
 ~~~
+
+## Inspect a public GitHub repository
+
+Use the dedicated github command with a public HTTPS repository URL. The ordinary scan command only accepts local paths.
+
+~~~powershell
+.\.venv\Scripts\python.exe -I sentry.py github https://github.com/octocat/Hello-World
+.\.venv\Scripts\python.exe -I sentry.py github https://github.com/octocat/Hello-World --format json
+.\.venv\Scripts\python.exe -I sentry.py github --help
+~~~
+
+Only the default branch is supported. No authentication, private repositories, branch links, arbitrary download URLs, cookies, Git, hooks, checkouts or submodule initialization. The request discloses the owner, repository name and normal connection metadata to GitHub. Sentry contacts api.github.com directly and accepts only the expected same-repository HTTPS redirect to codeload.github.com. DNS answers must be public. Direct connections may fail behind mandatory proxies. Rate limits and unavailable repositories return exit 2. OSV remains a separate opt-in.
+
+Sentry reads the [GitHub ZIP snapshot](https://docs.github.com/en/rest/repos/contents#download-a-repository-archive-zip) through a temporary file in a fresh temporary directory. It validates the index before invoking analysis. Member paths are virtual and never written to disk. Temporary storage is released on return, error or handled interruption. Abrupt termination or power loss may prevent cleanup.
+
+| Limit | Default |
+|---|---:|
+| --max-download-bytes | 33,554,432 (32 MiB) |
+| --max-extracted-bytes | 67,108,864 (64 MiB across entries) |
+| --max-zip-ratio | 200 per member |
+| --max-file-bytes | 1,048,576 (1 MiB) |
+| --max-seconds | 30 shared by fetch, validation and analysis |
+
+The ZIP must use standard stored or DEFLATE entries and one wrapper directory. ZIP64, encryption, unsafe paths, aliases, links, special files and entries exceeding the archive limits reject the snapshot. The central directory has an 8 MiB cap and nesting has a hard ceiling of 128. The regular file, entry, depth and analysis byte budgets also apply. Nested archives stay opaque. This conservative policy can reject legitimate large or symlink-heavy projects. The deadline is cooperative, and a blocked system call can run over it.
+
+The JSON source object contains the repository, HEAD reference, download byte count and archive SHA-256. HEAD can move. The digest identifies the downloaded bytes and is not a signature or a Git commit ID. If parsing JSON in PowerShell 7, use ConvertFrom-Json -AsHashtable to preserve the empty extension key for extensionless files.
 
 ## Read a report
 
@@ -54,7 +80,7 @@ The scanner opens the root one component at a time and keeps a directory handle 
 
 Reparse points, symbolic links, hard-linked files, repeated directories, device changes and detected offline placeholders are skipped. File identity, size, modification time and link count are checked around reads. Reads are charged to the byte budget even if discarded due to a detected change. If the tree changes, review skipped paths and repeat the scan on a stationary copy.
 
-This is not an atomic snapshot. Same-volume mounts, concurrent changes that preserve file metadata, filesystem drivers and blocking OS calls remain limitations. Avoid network folders, cloud placeholders, live adversarial trees and scanning from inside the target. Archive extraction and GitHub ingestion remain disabled.
+This is not an atomic snapshot. Same-volume mounts, concurrent changes that preserve file metadata, filesystem drivers and blocking OS calls remain limitations. Avoid network folders, cloud placeholders, live adversarial trees and scanning from inside the target. Local archive files are skipped.
 
 ## Language-aware inspection
 
@@ -94,7 +120,7 @@ For pyproject.toml, Sentry inventories static project dependencies, optional ext
 
 ## Optional OSV advisory checks
 
-Normal scans and previews are offline. Replace the example path with the local folder you want to inspect. Start by reviewing the exact versions available for lookup.
+Local scans and previews are offline. A GitHub preview downloads a fresh snapshot without querying OSV. Replace the example path with the local folder you want to inspect. Start by reviewing the exact versions available for lookup.
 
 ~~~powershell
 $target = 'F:\Path\To\Repository'
@@ -125,4 +151,17 @@ The offline preview is in osv_preview. For selected rows, osv_key points to an e
 
 The online step follows the local scan and has its own cooperative 15-second budget, five-second socket timeout, three-page cap, 1 MiB response limit per page and 500 IDs per coordinate. Redirects are rejected. A failed lookup or truncated findings list causes partial status and exit 1 while preserving local results. Check osv.omitted_findings if the findings limit was reached. Invalid selections return exit 2. Local coverage.duration_ms excludes online time.
 
-GitHub downloads, persistent history, the desktop UI and installer are still in development.
+## Build and validate the Windows x64 sidecar
+
+Use the trusted checkout and virtual environment prepared above. The following commands build an unsigned development executable and check it against the source CLI.
+
+~~~powershell
+.\.venv\Scripts\python.exe -I -m pip install --only-binary=:all: "pyinstaller==6.22.3"
+.\.venv\Scripts\python.exe -I -B tools\build_sidecar.py
+.\.venv\Scripts\python.exe -I -B tools\validate_sidecar.py
+.\dist\sentry-engine-x86_64-pc-windows-msvc.exe github https://github.com/octocat/Hello-World
+~~~
+
+The [Tauri v2 sidecar convention](https://v2.tauri.app/develop/sidecar/) uses a target-specific build filename. The harness copies just this file as sentry-engine.exe into a temporary directory, restricts PATH, checks all parser grammars, compares JSON excluding elapsed time, and tests exit codes 0, 1 and 2. PyInstaller unpacks its trusted runtime temporarily. The internal parser child launches the same executable with one fixed worker switch and exchanges data via pipes.
+
+The harness tests the process contract independently of Tauri. A clean Windows 10/11 matrix, Tauri host integration, cancellation of the whole process tree, signing, persistent history and the desktop installer remain release work.
