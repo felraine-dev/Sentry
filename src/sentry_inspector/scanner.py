@@ -22,6 +22,9 @@ class Limits:
     max_entries: int = 30000
     max_file_bytes: int = 1048576
     max_total_bytes: int = 67108864
+    max_download_bytes: int = 32 * 1024 * 1024
+    max_extracted_bytes: int = 64 * 1024 * 1024
+    max_zip_ratio: int = 200
     max_depth: int = 32
     max_seconds: int = 30
     max_dependencies: int = 10000
