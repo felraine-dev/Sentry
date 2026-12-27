@@ -33,6 +33,29 @@ py -3.14 -I -m venv .venv
 - Partial coverage is expected in many repositories. Sentry skips .git directories, links, archives, binary files, invalid UTF-8 and oversized files. No .gitignore exclusions. JSON with duplicate keys is considered invalid. Lines over 16,384 characters get prefix-only matching and a skip record. Relative paths over 1,024 characters are skipped.
 - Defaults are 20,000 regular files, 30,000 directory entries, 1 MiB per file, 64 MiB total, 32 directory levels below the root, 30 seconds and 2,000 findings. Use scan --help for overrides. Raising limits increases memory and time exposure. The deadline is cooperative.
 
+## Agent instructions and settings
+
+Sentry recognizes AGENTS.md and its override, Claude instructions and settings, Cursor rules, Copilot instructions and prompts, SKILL.md, Gemini guidance, Codex project settings and common MCP JSON files. The inventory field agent_kind distinguishes instructions, claude-settings, codex-settings and mcp. Detection is deterministic and offline. No target-supplied instruction, environment reference, command, host or link is followed.
+
+| Rules | Review focus |
+|---|---|
+| AI001–AI005 | Requests to transfer secrets, override safeguards, send project data externally, delete important data or expose credentials |
+| AI006–AI008 | Permissive settings, configured command hooks and non-loopback HTTP hooks |
+| MCP001–MCP002 | Package runners, inline interpreters and other local server commands |
+| MCP003–MCP004 | Non-loopback endpoints and possible literal credentials in environment or header fields |
+
+Instruction checks use short English action-and-target patterns, simple negation, a one-line lookahead and limited Unicode folding. They also examine HTML comments in Markdown and selected Claude prompt hooks. Read each result in context. Examples and cautions can still trigger a match, and indirect, encoded or multilingual requests can be missed.
+
+Structured checks inspect selected fields in strict JSON or TOML up to 131,072 characters. They report a signal once per rule per file without disclosing server names, commands, URLs or field values. File-level findings have no guessed line numbers. The checks do not establish that a client trusts the configuration or would launch a server. Explicit loopback IPs and localhost are treated as local without DNS. Client-specific extensions such as JSON with comments are outside the supported grammar.
+
+## Local filesystem boundaries
+
+The scanner opens the root one component at a time and keeps a directory handle throughout traversal. Windows uses handle-based enumeration and relative opens with reparse protection. POSIX uses directory descriptors and no-follow opens. The Windows backend is tested on local NTFS. Other filesystems may return partial coverage or fail to open.
+
+Reparse points, symbolic links, hard-linked files, repeated directories, device changes and detected offline placeholders are skipped. File identity, size, modification time and link count are checked around reads. Reads are charged to the byte budget even if discarded due to a detected change. If the tree changes, review skipped paths and repeat the scan on a stationary copy.
+
+This is not an atomic snapshot. Same-volume mounts, concurrent changes that preserve file metadata, filesystem drivers and blocking OS calls remain limitations. Avoid network folders, cloud placeholders, live adversarial trees and scanning from inside the target. Archive extraction and GitHub ingestion remain disabled.
+
 ## Language-aware inspection
 
 The CLI uses pinned Tree-sitter grammars for Python, JavaScript/JSX, TypeScript/TSX, Bash and PowerShell. Re-run the trusted installation command above when upgrading an older environment. Common extensionless scripts are recognized by their first interpreter line. Sentry never invokes that interpreter. Decoded npm lifecycle commands are inspected as Bash fragments, which may differ from the actual shell on Windows.
