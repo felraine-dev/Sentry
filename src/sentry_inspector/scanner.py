@@ -1,0 +1,176 @@
+"""Inventory and report orchestration. The public API is scan(path, limits)."""
+from collections import Counter
+from dataclasses import asdict, dataclass
+import os
+import stat
+from time import monotonic
+
+from . import filesystem as fs
+from .classify import classify
+from .rules import BY_ID, inspect_text, redact_path
+
+WARNING = "Findings are review signals. No findings does not establish repository safety."
+
+
+@dataclass(frozen=True)
+class Limits:
+    max_files: int = 20000
+    max_entries: int = 30000
+    max_file_bytes: int = 1048576
+    max_total_bytes: int = 67108864
+    max_depth: int = 32
+    max_seconds: int = 30
+    max_findings: int = 2000
+
+    def __post_init__(self):
+        for value in asdict(self).values():
+            if type(value) is not int or not 1 <= value <= 2**31 - 1:
+                raise ValueError("Limits must be positive 32-bit integers.")
+
+
+class StopScan(Exception):
+    pass
+
+
+class _Scan:
+    def __init__(self, limits):
+        self.limits = limits
+        self.start = monotonic()
+        self.files = []
+        self.findings = []
+        self.skipped = []
+        self.directories = self.entries = self.analyzed = self.bytes_read = 0
+        self.current = "."
+
+    def check_time(self):
+        if monotonic() - self.start >= self.limits.max_seconds:
+            raise StopScan("time_limit")
+
+    def skip(self, reason, path=None):
+        self.skipped.append(dict(path=path or self.current, reason=reason))
+
+    def emit(self, rule, line, evidence):
+        if len(self.findings) >= self.limits.max_findings:
+            raise StopScan("finding_limit")
+        finding = asdict(rule)
+        del finding["pattern"], finding["scope"]
+        finding.update(id=f"F{len(self.findings) + 1:06}", path=self.current,
+                       line_start=line, line_end=line, evidence=evidence,
+                       source="sentry.builtin", references=[])
+        self.findings.append(finding)
+
+    def inspect(self, path, info):
+        if len(self.files) >= self.limits.max_files:
+            raise StopScan("file_limit")
+        item = classify(self.current, info.st_size)
+        self.files.append(item)
+        if "executable" in item["roles"]:
+            rule = BY_ID["BIN001"]
+            self.emit(rule, None, rule.evidence)
+        if info.st_nlink != 1:
+            return self.skip("hard_link")
+        if "archive" in item["roles"]:
+            return self.skip("archive")
+        if info.st_size > self.limits.max_file_bytes:
+            return self.skip("file_size_limit")
+        if info.st_size > self.limits.max_total_bytes - self.bytes_read:
+            return self.skip("total_size_limit")
+        data = fs.read_file(path, info, self.limits.max_file_bytes)
+        self.bytes_read += len(data)
+        self.check_time()
+        if data.startswith((b"MZ", b"\x7fELF")):
+            if "executable" not in item["roles"]:
+                rule = BY_ID["BIN001"]
+                self.emit(rule, None, rule.evidence)
+            return self.skip("binary")
+        if b"\0" in data or "executable" in item["roles"]:
+            return self.skip("binary")
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return self.skip("non_utf8")
+        reason = inspect_text(item, text, self.emit, self.check_time)
+        if reason:
+            self.skip(reason)
+        else:
+            self.analyzed += 1
+
+    def walk(self, root, root_info):
+        pending = [(root, root_info, 0)]
+        while pending:
+            directory, expected, depth = pending.pop()
+            relative = directory.relative_to(root).as_posix()
+            self.current = relative
+            self.check_time()
+            try:
+                fs.verify(fs.metadata(directory), expected)
+                with os.scandir(directory) as entries:
+                    for entry in entries:
+                        self.current = (directory / entry.name).relative_to(root).as_posix()
+                        self.check_time()
+                        if self.entries >= self.limits.max_entries:
+                            raise StopScan("entry_limit")
+                        self.entries += 1
+                        try:
+                            fs.validate_name(entry.name)
+                            path = directory / entry.name
+                            if len(self.current) > 1024:
+                                self.skip("path_length_limit")
+                                continue
+                            info = fs.metadata(path)
+                            if info.st_dev != root_info.st_dev:
+                                self.skip("different_device")
+                            elif stat.S_ISDIR(info.st_mode):
+                                self.directories += 1
+                                if entry.name.lower() == ".git":
+                                    self.skip("git_metadata")
+                                elif depth >= self.limits.max_depth:
+                                    self.skip("depth_limit")
+                                else:
+                                    pending.append((path, info, depth + 1))
+                            elif stat.S_ISREG(info.st_mode):
+                                self.inspect(path, info)
+                            else:
+                                self.skip("special_file")
+                        except fs.Rejected as exc:
+                            self.skip(str(exc))
+                        except OSError:
+                            self.skip("entry_io_error")
+            except fs.Rejected as exc:
+                self.skip(str(exc), relative)
+            except OSError:
+                self.skip("directory_io_error", relative)
+        self.current = "."
+        self.check_time()
+
+    def run(self, root):
+        path, info = fs.root_path(root)
+        stopped = None
+        try:
+            self.walk(path, info)
+        except StopScan as exc:
+            stopped = str(exc)
+            self.skip(stopped)
+        for rows in (self.files, self.findings, self.skipped):
+            for row in rows:
+                row["path"] = redact_path(row["path"])
+        for item in self.files:
+            item["extension"] = redact_path(item["extension"])
+        inventory = dict(
+            files=self.files,
+            extensions=dict(Counter(f["extension"] for f in self.files)),
+            languages=dict(Counter(f["language"] for f in self.files if f["language"])),
+        )
+        coverage = dict(
+            entries_seen=self.entries, files_found=len(self.files),
+            directories_found=self.directories, text_files_analyzed=self.analyzed,
+            bytes_read=self.bytes_read, skipped_entries=len(self.skipped),
+            stopped_reason=stopped, duration_ms=round((monotonic() - self.start) * 1000, 2),
+        )
+        return dict(schema_version="1.0", status="partial" if self.skipped else "complete",
+                    warning=WARNING, limits=asdict(self.limits), coverage=coverage,
+                    inventory=inventory, skipped=self.skipped, findings=self.findings)
+
+
+def scan(path, limits=Limits()):
+    return _Scan(limits).run(path)

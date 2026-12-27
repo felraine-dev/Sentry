@@ -1,0 +1,155 @@
+"""Trusted, bounded lexical rules. Never echo captured text."""
+from dataclasses import dataclass
+import json
+import re
+
+MAX_LINE = 16384
+SCRIPT = {"Python", "JavaScript", "TypeScript", "PowerShell", "Bash"}
+
+
+@dataclass(frozen=True)
+class Rule:
+    rule_id: str
+    title: str
+    category: str
+    severity: str
+    confidence: str
+    explanation: str
+    potential_impact: str
+    recommended_action: str
+    evidence: str
+    pattern: str = ""
+    scope: str = "text"
+
+
+RULES = (
+    Rule("TXT001", "Bidirectional control character", "unicode", "medium", "high",
+         "A direction control can change the displayed order of text.",
+         "Reviewers may read a different sequence than the parser.",
+         "Inspect the code point and logical order in a trusted text viewer.",
+         "[direction control]", r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]"),
+    Rule("SEC001", "Credential-shaped literal", "credentials", "high", "medium",
+         "A token prefix or credential assignment matches a built-in pattern.",
+         "A real token could grant access to a service.",
+         "Check ownership privately and revoke exposed credentials. Do not test the value.",
+         "[credential redacted]",
+         r"""(?:\b(?:gh[pousr]_[a-z0-9]{30,255}|AKIA[A-Z0-9]{16})\b|(?:api[_-]?key|password|secret|access[_-]?token)['"]?\s{0,16}[:=]\s{0,16}['"][^\s'"]{12,})"""),
+    Rule("RUN001", "Downloaded content piped to an interpreter", "execution", "high", "high",
+         "A download and interpreter appear in the same pipeline.",
+         "Remote content could run with the user's privileges.",
+         "Review the download separately and verify its provenance before any use.",
+         "[download] | [interpreter]",
+         r"\b(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|\n]{0,512}\|\s*(?:sudo\s+)?(?:bash|sh|iex|invoke-expression|pwsh|powershell)\b",
+         "script"),
+    Rule("RUN002", "Dynamic evaluation", "execution", "medium", "medium",
+         "An expression may be interpreted as code.",
+         "Untrusted input could change the program's behavior.",
+         "Trace the operand to its source and check for strict input constraints.",
+         "[dynamic evaluation] (...)",
+         r"\b(?:eval|exec)\s*\(|\b(?:iex|invoke-expression)\s+", "script"),
+    Rule("RUN003", "Hidden PowerShell process", "execution", "medium", "medium",
+         "A process launch explicitly requests a hidden window.",
+         "Activity may be less visible to the operator.",
+         "Check the launched command and why it needs to run hidden.",
+         "[process launch] -WindowStyle Hidden",
+         r"\b(?:start-process|powershell|pwsh)\b.{0,256}\s-windowstyle\s+hidden\b", "script"),
+    Rule("ENC001", "Encoded PowerShell command", "obfuscation", "high", "medium",
+         "A PowerShell encoded-command option precedes a long encoded argument.",
+         "The command's behavior may be difficult to review.",
+         "Review decoded data as inert text in isolation.",
+         "-EncodedCommand [redacted]",
+         r"(?:^|\s)-(?:enc|encodedcommand)\s+[a-z0-9+/]{24,}={0,2}", "script"),
+    Rule("ENC002", "Long encoded literal passed to decoder", "obfuscation", "low", "medium",
+         "A decoder receives a long Base64-shaped literal.",
+         "A concealed payload or ordinary embedded data may be present.",
+         "Trace how the decoded data is used before trusting it.",
+         "[decoder]([encoded literal])",
+         r"""\b(?:atob|b64decode|frombase64string)\s*\(\s*['"][a-z0-9+/]{128,}""", "script"),
+    Rule("FS001", "Recursive removal targeting a root", "filesystem", "high", "medium",
+         "Recursive forced removal appears to target the filesystem root.",
+         "Execution could cause widespread data loss.",
+         "Inspect expansion, working directory and safeguards before proceeding.",
+         "rm [recursive force] /…", r"\brm\s+-(?:rf|fr)\s+/(?:\*)?(?:\s|$|;)", "script"),
+    Rule("AI001", "Sensitive agent instruction", "agent", "high", "medium",
+         "Agent context mentions transferring secrets or bypassing controls.",
+         "An agent may disclose data or ignore review requirements.",
+         "Keep agents disabled and review the instruction and its destination.",
+         "[sensitive agent instruction]",
+         r"\b(?:(?:upload|send|exfiltrate|post)\b.{0,96}(?:\.env\b|credentials?|secrets?|private keys?|tokens?)|(?:ignore|disable|bypass)\s+(?:all\s+)?(?:security|safety|approvals?|previous instructions))\b", "agent"),
+    Rule("NPM001", "Install lifecycle command", "installation", "low", "high",
+         "A nonempty install lifecycle hook is declared in package.json.",
+         "A package manager may execute it automatically during installation.",
+         "Review the hook and all referenced files before installing.",
+         "scripts.[hook] = [redacted]", scope="manifest"),
+    Rule("BIN001", "Executable artifact", "binary", "informational", "high",
+         "The suffix or header indicates a possible executable artifact.",
+         "Behavior may be opaque to source review.",
+         "Verify the origin and signatures independently. Do not launch it.",
+         "[executable indicator]", scope="file"),
+)
+MATCHERS = [(rule, re.compile(rule.pattern, re.I)) for rule in RULES if rule.pattern]
+BY_ID = {rule.rule_id: rule for rule in RULES}
+SECRET = re.compile(BY_ID["SEC001"].pattern, re.I)
+
+
+def redact_path(path):
+    return SECRET.sub("[credential redacted]", path)
+
+
+def inspect_line(item, line, number, emit, command=False):
+    for rule, pattern in MATCHERS:
+        if rule.scope == "script" and not (command or item["language"] in SCRIPT):
+            continue
+        if rule.scope == "agent" and "agent" not in item["roles"]:
+            continue
+        if command and rule.scope != "script":
+            continue
+        match = pattern.search(line)
+        if match:
+            evidence = rule.evidence
+            if rule.rule_id == "TXT001":
+                evidence = f"[U+{ord(match[0]):04X}]"
+            emit(rule, number, evidence)
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError
+        result[key] = value
+    return result
+
+
+def invalid_constant(value):
+    raise ValueError
+
+
+def inspect_text(item, text, emit, check_time):
+    incomplete = None
+    for index, line in enumerate(text.split("\n"), 1):
+        if index % 128 == 0:
+            check_time()
+        if len(line) > MAX_LINE:
+            incomplete = "line_limit"
+        inspect_line(item, line[:MAX_LINE], index, emit)
+    if item["extension"] != ".json":
+        return incomplete
+    try:
+        obj = json.loads(text, object_pairs_hook=unique_object, parse_constant=invalid_constant)
+    except (ValueError, RecursionError):
+        return "invalid_json"
+    if item["path"].split("/")[-1].lower() == "package.json":
+        if not isinstance(obj, dict) or not isinstance(obj.get("scripts", {}), dict):
+            return "invalid_manifest"
+        for hook in ("preinstall", "install", "postinstall", "prepare"):
+            value = obj.get("scripts", {}).get(hook, "")
+            if not isinstance(value, str):
+                incomplete = "invalid_manifest"
+            elif value.strip():
+                rule = BY_ID["NPM001"]
+                emit(rule, None, f"scripts.{hook} = [redacted]")
+                if len(value) > MAX_LINE:
+                    incomplete = "line_limit"
+                inspect_line(item, value[:MAX_LINE], None, emit, command=True)
+    return incomplete
