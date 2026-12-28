@@ -50,6 +50,10 @@ pub fn cancel_scan(id: u32) -> Result<bool, Failure> {
 pub struct Request {
     pub mode: String,
     pub value: String,
+    #[serde(default = "standard")]
+    profile: String,
+    #[serde(default)]
+    exclude_generated: bool,
     max_files: u32,
     seconds: u32,
     #[serde(default = "download_default")]
@@ -61,6 +65,9 @@ pub struct Request {
     coordinates: Vec<String>,
     #[serde(default)]
     history: bool,
+}
+fn standard() -> String {
+    "standard".into()
 }
 fn download_default() -> u32 {
     60
@@ -77,6 +84,12 @@ pub struct Progress {
 
 impl Request {
     fn args(&self) -> Result<Vec<String>, Failure> {
+        let entry_floor = match self.profile.as_str() {
+            "standard" => 30_000,
+            "deep" => 150_000,
+            "large" => 750_000,
+            _ => return Err(INVALID),
+        };
         let input = &self.value;
         let bytes = input.as_bytes();
         let local = bytes.len() >= 3
@@ -92,11 +105,11 @@ impl Request {
         if !(matches!(self.mode.as_str(), "scan") && local || self.mode == "github" && github)
             || input.len() > 8192
             || input.chars().any(|c| c.is_control() || c == '"')
-            || !(1..=50_000).contains(&self.max_files)
-            || !(1..=300).contains(&self.seconds)
-            || !(1..=300).contains(&self.download_seconds)
+            || !(1..=500_000).contains(&self.max_files)
+            || !(1..=1800).contains(&self.seconds)
+            || !(1..=900).contains(&self.download_seconds)
             || !(1..=8).contains(&self.file_mb)
-            || !(1..=64).contains(&self.download_mb)
+            || !(1..=1024).contains(&self.download_mb)
             || self.coordinates.len() > 50
         {
             return Err(INVALID);
@@ -108,12 +121,13 @@ impl Request {
             "json".into(),
             "--progress".into(),
             "--desktop-rows".into(),
+            "--profile".into(),
+            self.profile.clone(),
             "--max-files".into(),
             self.max_files.to_string(),
-            // Keep the default entry cap. Reserve room for directories when
-            // users explicitly choose a higher file count, up to 60,000.
+            // Explicit file count overrides still reserve room for folders.
             "--max-entries".into(),
-            (self.max_files + 10_000).max(30_000).to_string(),
+            (self.max_files * 3 / 2).max(entry_floor).to_string(),
             "--max-seconds".into(),
             self.seconds.to_string(),
             "--max-file-bytes".into(),
@@ -121,6 +135,9 @@ impl Request {
             "--max-download-bytes".into(),
             (self.download_mb << 20).to_string(),
         ];
+        if self.exclude_generated {
+            args.push("--exclude-generated".into());
+        }
         if self.mode == "github" {
             args.extend([
                 "--max-download-seconds".into(),
@@ -318,12 +335,12 @@ fn github_error(reason: Option<&str>) -> Failure {
         Some("github_tls_failed") => "Could not establish a secure connection to GitHub. Check the system clock and network.",
         Some("github_network_or_storage_error") => "The snapshot transfer failed. Check your connection and free temporary disk space.",
         Some("incomplete_download" | "github_download_failed") => "GitHub did not return a complete snapshot. Try again later.",
-        Some("download_size_limit") => "The snapshot exceeds the download limit. Increase Download (MiB) up to 64 or scan a local folder.",
+        Some("download_size_limit") => "The snapshot exceeds the download limit. Increase Download (MiB) up to 1,024 or scan a local folder.",
         Some("file_size_limit") => "A file exceeds the archive file size limit. Increase File size (MiB) up to 8 or scan a local folder.",
         Some("file_limit") => "The archive exceeds the file limit. Increase File count under Scan limits or scan smaller local folders.",
-        Some("entry_limit") => "The snapshot has too many files and folders. Increasing File count above 20,000 allows up to 60,000 entries. For larger projects, scan smaller local folders.",
-        Some("archive_index_limit") => "The ZIP index exceeds 8 MiB. Scan smaller local folders.",
-        Some("extracted_size_limit") => "The snapshot exceeds the 64 MiB expanded size limit. Scan smaller local folders.",
+        Some("entry_limit") => "The snapshot exceeds the combined file and folder limit. Choose a larger scan profile or inspect smaller local folders.",
+        Some("archive_index_limit") => "The ZIP index exceeds this profile’s limit. Choose a larger profile or scan smaller local folders.",
+        Some("extracted_size_limit") => "The expanded snapshot exceeds this profile’s size limit. Choose a larger profile or scan smaller local folders.",
         Some("depth_limit") => "The snapshot exceeds 32 nested folders. Scan a smaller local folder.",
         Some("compression_ratio_limit") => "The snapshot exceeds the compression ratio limit. Sentry rejected it before analysis.",
         Some("untrusted_github_redirect" | "non_public_destination" | "untrusted_github_host") =>
@@ -473,6 +490,8 @@ mod tests {
         Request {
             mode: "scan".into(),
             value: r"C:\sample & test".into(),
+            profile: standard(),
+            exclude_generated: false,
             max_files: 20000,
             seconds: 30,
             download_seconds: 60,
@@ -539,8 +558,10 @@ mod tests {
         for (files, entries) in [
             (1, "30000"),
             (20000, "30000"),
-            (30000, "40000"),
-            (50000, "60000"),
+            (30000, "45000"),
+            (50000, "75000"),
+            (100000, "150000"),
+            (500000, "750000"),
         ] {
             let args = Request {
                 max_files: files,
@@ -551,7 +572,7 @@ mod tests {
             assert!(args.windows(2).any(|w| w == ["--max-entries", entries]));
         }
         assert!(Request {
-            max_files: 50001,
+            max_files: 500001,
             ..example()
         }
         .args()
@@ -574,9 +595,36 @@ mod tests {
             .args()
             .unwrap()
             .contains(&"--max-download-seconds".into()));
-        request.download_seconds = 301;
+        request.download_seconds = 901;
         assert!(request.args().is_err());
         request.download_seconds = 0;
+        assert!(request.args().is_err());
+    }
+
+    #[test]
+    fn profiles_are_allowlisted_and_exclusions_opt_in() {
+        assert!(!example()
+            .args()
+            .unwrap()
+            .contains(&"--exclude-generated".into()));
+        let mut request = Request {
+            profile: "large".into(),
+            exclude_generated: true,
+            seconds: 1800,
+            download_mb: 1024,
+            ..example()
+        };
+        let args = request.args().unwrap();
+        assert!(args.windows(2).any(|w| w == ["--profile", "large"]));
+        assert!(args.windows(2).any(|w| w == ["--max-entries", "750000"]));
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["--max-download-bytes", "1073741824"]));
+        assert!(args.contains(&"--exclude-generated".into()));
+        request.download_mb = 1025;
+        assert!(request.args().is_err());
+        request.download_mb = 1024;
+        request.profile = "--help".into();
         assert!(request.args().is_err());
     }
 

@@ -28,7 +28,10 @@ impl Job {
         // SAFETY: the successful creation transferred a unique handle to us.
         let job = Self(unsafe { OwnedHandle::from_raw_handle(raw) });
         let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        limits.BasicLimitInformation.LimitFlags =
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_JOB_MEMORY;
+        // Combined commit limit for the scanner, packaging runtime and parser.
+        limits.JobMemoryLimit = 1536 * 1024 * 1024;
         // SAFETY: matching information class, size and live input buffer.
         checked(unsafe {
             SetInformationJobObject(
