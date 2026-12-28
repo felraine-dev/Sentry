@@ -1,5 +1,6 @@
 import { test, expect } from "vitest";
 import {
+  dependencySummary,
   filtered,
   valid,
   safeText,
@@ -27,6 +28,21 @@ test("local and remote target types cannot cross", () => {
 });
 test("history is disabled by default", () =>
   expect(defaults.history).toBe(false));
+test("dependency summary distinguishes unchecked entries, missing versions and lookup errors", () => {
+  const entries = ["unchecked", "unresolved", "unchecked", "lookup_failed"].map(
+    (status) => ({
+      status,
+      name: "demo",
+      ecosystem: "npm",
+      kind: "declared",
+      path: "package.json",
+      version: null,
+    }),
+  );
+  expect(dependencySummary(entries)).toBe(
+    "2 unchecked · 1 unresolved · 1 lookup failed",
+  );
+});
 test("sort and filter preserve the source array", () => {
   const rows = [
     { rule_id: "AI001", severity: "low" },

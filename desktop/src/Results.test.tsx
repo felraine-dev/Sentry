@@ -89,6 +89,39 @@ test("export choices describe scope, privacy and partial coverage", () => {
     expect(output).toContain(label);
   expect(output).not.toContain("Report saved");
 });
+
+test("adjacent findings share a review row and retain each location and all export counts", () => {
+  const entries = [2, 3, 4].map((line) => ({
+    ...finding,
+    references: [],
+    path: "vendor/demo.js",
+    id: "F" + line,
+    line_start: line,
+    line_end: line,
+    evidence: "<marker" + line + ">",
+  }));
+  const output = render(entries);
+  expect(output).toContain("3 matches");
+  expect(output).toContain("3 findings");
+  expect(output).toContain("suggests third-party code");
+  for (const line of [2, 3, 4]) {
+    expect(output).toContain("F" + line + " · vendor/demo.js:" + line);
+    expect(output).toContain("&lt;marker" + line + "&gt;");
+  }
+  for (const change of [
+    { path: "tests/demo.js" },
+    { source: "other" },
+    { confidence: "low" },
+    { rule_id: "OTHER" },
+    { line_start: 6 },
+    { line_start: null },
+    { references: ["https://example.invalid"] },
+  ]) {
+    expect(render([entries[0], { ...entries[1], ...change }])).not.toContain(
+      "2 matches",
+    );
+  }
+});
 test("empty partial results retain the warning and coverage reason", () => {
   const output = render([]);
   for (const message of [

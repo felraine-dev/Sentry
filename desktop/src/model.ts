@@ -150,6 +150,57 @@ export const safeText = (value: string) =>
     (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
   );
 export const readable = (s: string) => s.replaceAll("_", " ");
+
+export function reviewRows(items: Rule[]) {
+  const groups: { item: Rule; matches: Finding[] }[] = [];
+  for (const item of items) {
+    const finding =
+      "path" in item && "evidence" in item ? (item as Finding) : null;
+    const group = groups.at(-1);
+    const previous = group?.matches.at(-1);
+    if (
+      finding &&
+      group &&
+      previous &&
+      previous.line_end !== null &&
+      finding.line_start === previous.line_end + 1 &&
+      finding.rule_id === previous.rule_id &&
+      finding.path === previous.path &&
+      finding.severity === previous.severity &&
+      finding.confidence === previous.confidence &&
+      finding.source === previous.source &&
+      !finding.references.length &&
+      !previous.references.length
+    ) {
+      group.matches.push(finding);
+    } else {
+      groups.push({ item, matches: finding ? [finding] : [] });
+    }
+  }
+  return groups;
+}
+
+export function pathHint(path: string) {
+  if (
+    /(^|\/)(vendor|vendors|node_modules|third_party|third-party)\//i.test(path)
+  )
+    return "This path suggests third-party code. Verify its origin and version.";
+  if (
+    /(^|\/)(tests?|fixtures?|examples?|samples?|__tests__)(\/|\.)/i.test(path)
+  )
+    return "This path suggests test or example data. Check whether it is used outside testing.";
+  return "";
+}
+
+export function dependencySummary(entries: Dependency[]) {
+  const counts = new Map<string, number>();
+  for (const entry of entries) {
+    counts.set(entry.status, (counts.get(entry.status) ?? 0) + 1);
+  }
+  return [...counts]
+    .map(([status, n]) => n.toLocaleString() + " " + readable(status))
+    .join(" · ");
+}
 export function count(n: number, label: string) {
   return n.toLocaleString() + " " + label + (n === 1 ? "" : "s");
 }

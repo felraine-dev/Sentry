@@ -20,6 +20,9 @@ import {
   severity,
   safeText,
   readable,
+  reviewRows,
+  pathHint,
+  dependencySummary,
   bytes,
   count,
 } from "./model";
@@ -29,12 +32,10 @@ function Review({ items }: { items: Rule[] }) {
     [level, filter] = useState(""),
     [limit, more] = useState(50);
   const [selected, select] = useState<Rule>();
-  const list = filtered(items, q, level),
-    chosen = selected && list.includes(selected) ? selected : list[0];
-  const f =
-    chosen && "evidence" in chosen && "path" in chosen
-      ? (chosen as Report["findings"][number])
-      : null;
+  const list = reviewRows(filtered(items, q, level));
+  const current = list.find((row) => row.item === selected) ?? list[0];
+  const chosen = current?.item;
+  const f = current?.matches[0];
   return (
     <>
       <div className="levels">
@@ -73,7 +74,7 @@ function Review({ items }: { items: Rule[] }) {
       ) : (
         <div className="split">
           <div className="panel list">
-            {list.slice(0, limit).map((r, i) => (
+            {list.slice(0, limit).map(({ item: r, matches }, i) => (
               <button
                 key={i}
                 aria-pressed={r === chosen}
@@ -82,6 +83,8 @@ function Review({ items }: { items: Rule[] }) {
                 <div>
                   <span className={"badge " + r.severity}>{r.severity}</span>{" "}
                   {r.rule_id}
+                  {matches.length > 1 &&
+                    " · " + matches.length.toLocaleString() + " matches"}
                 </div>
                 <strong>{r.title}</strong>
                 {"path" in r && <small>{safeText(String(r.path))}</small>}
@@ -103,11 +106,19 @@ function Review({ items }: { items: Rule[] }) {
                 <h3>
                   <FileText /> Evidence
                 </h3>
-                <code>
-                  {safeText(f.path)}
-                  {f.line_start ? ":" + f.line_start : ""}
-                </code>
-                <pre>{safeText(f.evidence)}</pre>
+                {pathHint(f.path) && <p>{pathHint(f.path)}</p>}
+                {current.matches.map((match) => (
+                  <div key={match.id}>
+                    <code>
+                      {safeText(match.id)} · {safeText(match.path)}
+                      {match.line_start ? ":" + match.line_start : ""}
+                      {match.line_end && match.line_end !== match.line_start
+                        ? "–" + match.line_end
+                        : ""}
+                    </code>
+                    <pre>{safeText(match.evidence)}</pre>
+                  </div>
+                ))}
               </>
             )}
             <h3>Potential impact</h3>
@@ -293,6 +304,16 @@ export function Results({
         <Review items={report.findings} />
       ) : tab === "Dependencies" ? (
         <>
+          {report.dependencies.length > 0 && (
+            <p>{dependencySummary(report.dependencies)}</p>
+          )}
+          {!!report.osv_preview?.length && (
+            <p>
+              {count(report.osv_preview.length, "distinct exact version")}{" "}
+              eligible for optional OSV checks. No lookup has been sent for this
+              scan.
+            </p>
+          )}
           {!!report.osv_preview?.length && (
             <details className="panel block">
               <summary>
@@ -347,6 +368,9 @@ export function Results({
               {keys.length > 0 && (
                 <>
                   <p>Selected for transmission to OSV</p>
+                  <button className="link" onClick={() => pick([])}>
+                    Clear selection
+                  </button>
                   <ul className="selected-packages">
                     {keys.map((key) => (
                       <li key={key}>
