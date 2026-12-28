@@ -1,9 +1,11 @@
 #Requires -Version 7.4
-# Offline acceptance test of the trusted Sentry build. Requires an interactive
-# Windows desktop. No user-selected repository or network request is involved.
+# Offline by default. The optional GitHub sample must be an authorized public
+# repository. No OSV queries. Requires an interactive Windows desktop.
 param(
     [switch]$Installer,
-    [string]$SevenZip = '7z.exe'
+    [string]$SevenZip = '7z.exe',
+    [ValidatePattern('^[a-zA-Z0-9-]{1,39}/[a-zA-Z0-9_.-]{1,100}$')]
+    [string]$GitHubSample
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
@@ -62,9 +64,9 @@ function Find-SentryControl([string]$Name, [string]$Type = '') {
     }
 }
 
-function Wait-SentryControl([string]$Name, [string]$Type = '') {
+function Wait-SentryControl([string]$Name, [string]$Type = '', [int]$Seconds = 15) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    while ($timer.Elapsed.TotalSeconds -lt 15) {
+    while ($timer.Elapsed.TotalSeconds -lt $Seconds) {
         if ($process.HasExited) { throw 'Desktop exited during test' }
         $process.Refresh()
         $window=[System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
@@ -72,6 +74,7 @@ function Wait-SentryControl([string]$Name, [string]$Type = '') {
         if ($item -and $item.Current.IsEnabled) { return $item }
         Start-Sleep -Milliseconds 100
     }
+    if ($Seconds -gt 15) { throw "Expected '$Name' during the GitHub test" }
     $visible = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
         [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
     throw "Expected desktop control '$Name' was unavailable. Test window showed $($visible -join ' ')"
@@ -166,6 +169,17 @@ function Start-FixtureScan([string]$Path) {
     $inputBox.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
     Start-Sleep -Milliseconds 200
     Invoke-SentryButton 'Start scan'
+}
+
+function Set-FixtureFileCount([int]$Count) {
+    $field = Wait-SentryControl 'File count*' 'Spinner'
+    $pattern = $null
+    if ($field.TryGetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern, [ref]$pattern)) {
+        $pattern.SetValue([double]$Count)
+    } else {
+        $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue([string]$Count)
+    }
+    Start-Sleep -Milliseconds 200
 }
 
 function Get-FixtureProcess {
@@ -319,6 +333,38 @@ try {
         !$textReport.Contains('PARTIAL')) { throw 'Export coverage or schema mismatch' }
     Assert-FixtureCleanup
     Write-Output 'PASS Native export cancellation, text, JSON, partial coverage and redaction'
+
+    Invoke-SentryButton 'New scan'
+    Invoke-SentryButton 'Scan limits'
+    Set-FixtureFileCount 1
+    Start-FixtureScan $small
+    $null = Wait-SentryControl '*Reached the file limit of 1.*'
+    Invoke-SentryButton 'Adjust scan limits'
+    $box = Wait-SentryControl 'Repository folder' 'Edit'
+    if ($box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -ne $small) {
+        throw 'The file limit action lost the original target'
+    }
+    Set-FixtureFileCount 50000
+    Invoke-SentryButton 'Start scan'
+    $null = Wait-SentryControl 'Scan complete'
+    $null = Wait-SentryControl 'Inventory 2'
+    Assert-FixtureCleanup
+    Write-Output 'PASS File limit, target retention and bounded rescan'
+
+    if ($GitHubSample) {
+        Invoke-SentryButton 'New scan'
+        Set-FixtureFileCount 20000
+        Select-SentryTab 'GitHub URL'
+        $box = Wait-SentryControl 'Public GitHub URL' 'Edit'
+        $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("https://github.com/$GitHubSample")
+        Start-Sleep -Milliseconds 200
+        Invoke-SentryButton 'Start scan'
+        $null = Wait-SentryControl 'GitHub snapshot details' -Seconds 100
+        $inventory = Wait-SentryControl 'Inventory *' 'Button' -Seconds 20
+        if ($inventory.Current.Name -notmatch '^Inventory [1-9]') { throw 'Expected a nonempty sample' }
+        Assert-FixtureCleanup
+        Write-Output "PASS Public snapshot and cleanup ($($inventory.Current.Name))"
+    }
 } finally {
     if ($process -and !$process.HasExited) {
         $process.Refresh()

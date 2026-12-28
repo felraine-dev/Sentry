@@ -597,6 +597,36 @@ mod tests {
     }
 
     #[test]
+    fn blocked_download_is_terminated_before_report_parsing() {
+        // Use another copy of this test executable as an inert blocked scanner.
+        // Wait for job attachment before emitting a single progress event.
+        if std::env::var_os("SENTRY_TEST_BLOCKED_TRANSFER").is_some() {
+            std::io::stdin().read_exact(&mut [0]).unwrap();
+            eprintln!(r#"{{"stage":"contacting","files":0}}"#);
+            thread::sleep(Duration::from_secs(3));
+            return;
+        }
+        let job = Arc::new(Job::new().unwrap());
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "engine::tests::blocked_download_is_terminated_before_report_parsing",
+                "--nocapture",
+            ])
+            .env("SENTRY_TEST_BLOCKED_TRANSFER", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        job.attach(&child).unwrap();
+        child.stdin.take().unwrap().write_all(&[1]).unwrap();
+        let guard = Some((job.clone(), Duration::from_millis(100)));
+        assert_eq!(collect(child, "github", None, guard), Err(TIMED_OUT));
+        assert_eq!(job.active().unwrap(), 0);
+    }
+
+    #[test]
     fn github_errors_are_actionable_and_never_echo_input() {
         assert!(github_error(Some("file_limit")).contains("File count"));
         assert!(github_error(Some("file_size_limit")).contains("File size"));
