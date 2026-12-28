@@ -21,7 +21,7 @@ impl Format {
 
 // Escape terminal controls, line separators and invisible direction changes in
 // untrusted data. These are BMP code points, so the escapes also work in JSON.
-fn invisible(c: char) -> bool {
+pub(crate) fn invisible(c: char) -> bool {
     c.is_control()
         || matches!(c,
         '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
@@ -30,10 +30,10 @@ fn invisible(c: char) -> bool {
 
 fn escape(input: &str, out: &mut impl Write) -> io::Result<()> {
     let mut start = 0;
-    for (index, c) in input.match_indices(invisible) {
+    for (index, c) in input.char_indices().filter(|(_, c)| invisible(*c)) {
         out.write_all(&input.as_bytes()[start..index])?;
-        write!(out, "\\u{:04x}", c.chars().next().unwrap() as u32)?;
-        start = index + c.len();
+        write!(out, "\\u{:04x}", c as u32)?;
+        start = index + c.len_utf8();
     }
     out.write_all(&input.as_bytes()[start..])
 }

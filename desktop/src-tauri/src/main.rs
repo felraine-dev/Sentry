@@ -1,5 +1,6 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 mod engine;
+mod export;
 mod history;
 mod job;
 mod report;
@@ -20,11 +21,13 @@ fn main() {
         std::process::exit(engine::scan_host());
     }
     tauri::Builder::default()
+        .manage(export::Reports::default())
         .invoke_handler(tauri::generate_handler![
             choose_folder,
             engine::rules,
             engine::inspect,
             engine::cancel_scan,
+            export::export_report,
             history::history,
             history::clear_history
         ])

@@ -279,19 +279,27 @@ pub async fn rules() -> Result<Value, Failure> {
     .map_err(|_| ENGINE)?
 }
 
+#[derive(Serialize)]
+pub struct ScanReply {
+    report: Arc<Value>,
+    saved: bool,
+}
+
 #[tauri::command]
 pub async fn inspect(
     app: tauri::AppHandle,
     id: u32,
     request: Request,
     progress: Channel<Progress>,
-) -> Result<Value, Failure> {
+) -> Result<ScanReply, Failure> {
+    use tauri::Manager;
     tauri::async_runtime::spawn_blocking(move || {
-        let report = scan(id, &request, progress)?;
+        let report = Arc::new(scan(id, &request, progress)?);
+        let root = (request.mode == "scan").then(|| request.value.clone().into());
+        app.state::<crate::export::Reports>()
+            .remember(id, root, report.clone())?;
         let saved = request.history && crate::history::save(&app, &request, &report);
-        let mut response = serde_json::json!({"saved": saved});
-        response["report"] = report;
-        Ok(response)
+        Ok(ScanReply { report, saved })
     })
     .await
     .map_err(|_| ENGINE)?
