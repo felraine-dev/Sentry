@@ -1,5 +1,12 @@
 import { test, expect } from "vitest";
-import { filtered, valid, safeText, defaults, type Rule } from "./model";
+import {
+  filtered,
+  valid,
+  safeText,
+  defaults,
+  progressDetail,
+  type Rule,
+} from "./model";
 
 test("local and remote target types cannot cross", () => {
   expect(valid({ mode: "scan", value: "F:\\Projects\\Repo" })).toBe(true);
@@ -31,3 +38,19 @@ test("sort and filter preserve the source array", () => {
 });
 test("display direction markers as text", () =>
   expect(safeText("a\u202eb")).toBe("a\\u202eb"));
+
+test("snapshot progress never invents totals or lists files before inspection", () => {
+  for (const stage of ["starting", "contacting", "waiting", "validating"])
+    expect(progressDetail({ stage, files: 0 })).toBe("");
+  const transfer = { stage: "downloading", files: 0, received: 1048576 };
+  expect(progressDetail(transfer)).toBe("1.0 MiB received");
+  expect(progressDetail({ ...transfer, elapsed_ms: 2000, total: null })).toBe(
+    "1.0 MiB received · 512.0 KiB/s average",
+  );
+  expect(
+    progressDetail({ ...transfer, elapsed_ms: 2000, total: 4194304 }),
+  ).toBe("1.0 MiB of 4.0 MiB · 25% · 512.0 KiB/s average · about 6s left");
+  expect(progressDetail({ stage: "inspecting", files: 25 })).toBe(
+    "25 files found",
+  );
+});

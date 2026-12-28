@@ -29,6 +29,7 @@ import { Results, Catalog } from "./Results";
 import {
   defaults,
   count,
+  progressDetail,
   safeText,
   title,
   valid,
@@ -60,12 +61,15 @@ type Page = keyof typeof navigation;
 const fields = [
   ["maxFiles", "File count", 30000],
   ["fileMB", "File size (MiB)", 8],
-  ["seconds", "Time (seconds)", 300],
+  ["seconds", "Analysis time (s)", 300],
   ["downloadMB", "Download (MiB)", 64],
+  ["downloadSeconds", "Download time (s)", 300],
 ] as const;
 function initial(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem("preferences") || "null");
+    if (saved && saved.downloadSeconds === undefined)
+      saved.downloadSeconds = defaults.downloadSeconds;
     if (
       typeof saved?.history === "boolean" &&
       fields.every(
@@ -116,8 +120,13 @@ function Running({
   cancel: () => void;
 }) {
   const [seconds, set] = useState(0);
+  const detail = progressDetail(progress);
   useEffect(() => {
-    const t = setInterval(() => set((n) => n + 1), 1000);
+    const start = performance.now();
+    const t = setInterval(
+      () => set(Math.floor((performance.now() - start) / 1000)),
+      1000,
+    );
     return () => clearInterval(t);
   }, []);
   return (
@@ -130,6 +139,8 @@ function Running({
               {
                 preparing: "Preparing scanner",
                 starting: "Starting scanner",
+                contacting: "Contacting GitHub",
+                waiting: "Waiting for GitHub’s snapshot",
                 downloading: "Downloading snapshot",
                 validating: "Validating archive",
                 inspecting: "Inspecting files",
@@ -139,8 +150,16 @@ function Running({
       </h1>
       <p>{safeText(title(target))}</p>
       <p>
-        {count(progress.files, "file")} found · {seconds}s elapsed
+        {detail && detail + " · "}
+        {seconds}s elapsed
       </p>
+      {progress.stage === "downloading" && !!progress.total && (
+        <progress
+          aria-label="Snapshot download"
+          max={progress.total}
+          value={progress.received ?? 0}
+        />
+      )}
       <button
         className="outline stop"
         disabled={stopping || progress.stage === "preparing"}
@@ -532,7 +551,8 @@ function App() {
                     </button>
                     <span>
                       <Clock3 />
-                      {settings.seconds}s limit
+                      {!local && settings.downloadSeconds + "s download · "}
+                      {settings.seconds}s analysis
                     </span>
                   </div>
                   {expanded && (

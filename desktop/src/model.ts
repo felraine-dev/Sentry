@@ -1,3 +1,5 @@
+import type { Progress } from "./bridge";
+
 export type Mode = "scan" | "github";
 export const severity = [
   "critical",
@@ -68,6 +70,7 @@ export type Settings = {
   seconds: number;
   fileMB: number;
   downloadMB: number;
+  downloadSeconds: number;
   history: boolean;
 };
 export const defaults: Settings = {
@@ -75,6 +78,7 @@ export const defaults: Settings = {
   seconds: 30,
   fileMB: 1,
   downloadMB: 32,
+  downloadSeconds: 60,
   history: false,
 };
 export type Target = { mode: Mode; value: string };
@@ -136,6 +140,29 @@ export function count(n: number, label: string) {
 export function bytes(n: number) {
   if (n < 1024) return n + " B";
   return n < 1048576
-    ? (n / 1024).toFixed(1) + " KB"
-    : (n / 1048576).toFixed(1) + " MB";
+    ? (n / 1024).toFixed(1) + " KiB"
+    : (n / 1048576).toFixed(1) + " MiB";
+}
+
+export function progressDetail(event: Progress) {
+  if (event.stage === "inspecting" || event.stage === "advisories")
+    return count(event.files, "file") + " found";
+  if (event.stage !== "downloading" || !event.received) return "";
+  const { received, total, elapsed_ms } = event;
+  const parts = [bytes(received) + " received"];
+  if (total && total >= received)
+    parts[0] =
+      bytes(received) +
+      " of " +
+      bytes(total) +
+      " · " +
+      Math.floor((100 * received) / total) +
+      "%";
+  if (elapsed_ms && elapsed_ms >= 1000) {
+    const speed = (received * 1000) / elapsed_ms;
+    parts.push(bytes(Math.round(speed)) + "/s average");
+    if (total && total > received)
+      parts.push("about " + Math.ceil((total - received) / speed) + "s left");
+  }
+  return parts.join(" · ");
 }

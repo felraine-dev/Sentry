@@ -1,7 +1,13 @@
 import { invoke, Channel } from "@tauri-apps/api/core";
 import type { Target, Settings, Report, Rule, Summary } from "./model";
 
-export type Progress = { stage: string; files: number };
+export type Progress = {
+  stage: string;
+  files: number;
+  received?: number | null;
+  total?: number | null;
+  elapsed_ms?: number | null;
+};
 export const chooseFolder = () => invoke<string | null>("choose_folder");
 export const getRules = () => invoke<Rule[]>("rules");
 export const historyList = () => invoke<Summary[]>("history");
