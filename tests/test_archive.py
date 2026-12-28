@@ -76,7 +76,7 @@ def test_special_members(attr):
 
 
 @pytest.mark.parametrize("option,expected", [
-    ("max_download_bytes", "download_size_limit"), ("max_file_bytes", "file_size_limit"),
+    ("max_download_bytes", "download_size_limit"),
     ("max_extracted_bytes", "extracted_size_limit"), ("max_entries", "entry_limit"),
     ("max_depth", "depth_limit"),
 ])
@@ -183,11 +183,42 @@ def test_file_limit_stops_before_extra_reads_and_preserves_findings(monkeypatch)
 @pytest.mark.parametrize("last,reason", [
     (("root/../escape", "ok"), "invalid_archive_path"),
     (("root/SECOND", "ok"), "archive_path_collision"),
-    (("root/tail", "oversized"), "file_size_limit"),
+    (("root/tail", "oversized"), "extracted_size_limit"),
 ])
 def test_reject_unsafe_archive_even_past_file_cap(monkeypatch, last, reason):
     from sentry_inspector import scanner
     monkeypatch.setattr(scanner, "read_member", lambda *args: pytest.fail("premature file read"))
     buf = fixture(("root/first", "ok"), ("root/second", "ok"), last)
     with pytest.raises(Rejected, match=reason):
-        scan_snapshot(buf, Limits(max_files=1, max_file_bytes=5))
+        scan_snapshot(buf, Limits(max_files=1, max_file_bytes=5, max_extracted_bytes=12))
+
+
+@pytest.mark.parametrize("method", [ZIP_STORED, ZIP_DEFLATED])
+def test_oversized_members_are_never_inflated_or_read(monkeypatch, method):
+    from sentry_inspector import scanner
+    buf = fixture(("root/large.dat", "0123456789"), ("root/doc.txt", "\u202e"), method=method)
+    members, _ = index(buf, max_file_bytes=3)
+    with pytest.raises(Rejected, match="file_size_limit"):
+        read_member(buf, members[0], lambda: None)
+    reads = []
+
+    def observe(stream, member, check):
+        reads.append(member.path)
+        return read_member(stream, member, check)
+
+    monkeypatch.setattr(scanner, "read_member", observe)
+    report = scan_snapshot(buf, Limits(max_file_bytes=3))
+    assert reads == ["doc.txt"]
+    assert report["skipped"] == [{"path": "large.dat", "reason": "file_size_limit"}]
+    assert report["coverage"]["bytes_read"] == 3
+    assert report["coverage"]["files_found"] == 2
+    assert report["coverage"]["stopped_reason"] is None
+    assert len(report["findings"]) == 1 and report["status"] == "partial"
+
+
+def test_skips_do_not_bypass_archive_policy():
+    buf = fixture(("root/skip", "A" * 65536), method=ZIP_DEFLATED)
+    with pytest.raises(Rejected, match="compression_ratio_limit"):
+        scan_snapshot(buf, Limits(max_file_bytes=1))
+    with pytest.raises(Rejected, match="entry_limit"):
+        scan_snapshot(fixture(("root/a", ""), ("root/b", ""), ("root/c", "")), Limits(max_entries=1))

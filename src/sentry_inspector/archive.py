@@ -20,7 +20,7 @@ CHUNK = 65536
 class Member:
     path: str
     info: ZipInfo
-    offset: int
+    offset: int | None
 
 
 def preflight(stream, limits, check):
@@ -37,7 +37,9 @@ def preflight(stream, limits, check):
     if (disk or first or count != total or not count or total == 65535
             or offset + size != start + pos or pos + END.size + comment != len(tail)):
         raise Rejected("invalid_zip")
-    if count > limits.max_entries + 1 or size > MAX_INDEX:
+    if count > limits.max_entries + 1:
+        raise Rejected("entry_limit")
+    if size > MAX_INDEX:
         raise Rejected("archive_index_limit")
     if start + pos >= 20:
         stream.seek(start + pos - 20)
@@ -134,15 +136,15 @@ def index_archive(stream, limits, check):
                         raise Rejected("archive_path_collision")
                     if len(seen) > limits.max_entries:
                         raise Rejected("entry_limit")
-                if info.file_size > limits.max_file_bytes:
-                    raise Rejected("file_size_limit")
+                # Even files that will be skipped count against the complete
+                # archive expansion budget and undergo all metadata checks.
                 expanded += info.file_size
                 if expanded > limits.max_extracted_bytes:
                     raise Rejected("extracted_size_limit")
                 if info.file_size > limits.max_zip_ratio * max(1, info.compress_size):
                     raise Rejected("compression_ratio_limit")
                 offset = data_offset(stream, archive, info, index_start)
-                member = Member(path, info, offset)
+                member = Member(path, info, offset if info.file_size <= limits.max_file_bytes else None)
                 if info.is_dir():
                     read_member(stream, member, check)
                 else:
@@ -159,6 +161,8 @@ def index_archive(stream, limits, check):
 def read_member(stream, member, check):
     """Enforce real expansion, including streams that understate their output size."""
     info = member.info
+    if member.offset is None:
+        raise Rejected("file_size_limit")
     stream.seek(member.offset)
     decoder = zlib.decompressobj(-15) if info.compress_type == ZIP_DEFLATED else None
     remaining = info.compress_size
