@@ -6,7 +6,10 @@ export const chooseFolder = () => invoke<string | null>("choose_folder");
 export const getRules = () => invoke<Rule[]>("rules");
 export const historyList = () => invoke<Summary[]>("history");
 export const clearHistory = () => invoke<void>("clear_history");
+export const cancelScan = (id: number) =>
+  invoke<boolean>("cancel_scan", { id });
 export function inspect(
+  id: number,
   target: Target,
   settings: Settings,
   coordinates: string[],
@@ -15,6 +18,7 @@ export function inspect(
   const progress = new Channel<Progress>();
   progress.onmessage = onEvent;
   return invoke<{ report: Report; saved: boolean }>("inspect", {
+    id,
     request: {
       ...settings,
       mode: target.mode,

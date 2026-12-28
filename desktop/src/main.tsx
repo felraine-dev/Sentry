@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ScanLine,
@@ -40,6 +40,7 @@ import {
 } from "./model";
 import {
   chooseFolder,
+  cancelScan,
   getRules,
   historyList,
   inspect,
@@ -103,7 +104,17 @@ function Limits({
     </div>
   );
 }
-function Running({ progress, target }: { progress: Progress; target: Target }) {
+function Running({
+  progress,
+  target,
+  stopping,
+  cancel,
+}: {
+  progress: Progress;
+  target: Target;
+  stopping: boolean;
+  cancel: () => void;
+}) {
   const [seconds, set] = useState(0);
   useEffect(() => {
     const t = setInterval(() => set((n) => n + 1), 1000);
@@ -112,21 +123,31 @@ function Running({ progress, target }: { progress: Progress; target: Target }) {
   return (
     <section className="panel running">
       <LoaderCircle className="spin" size={40} />
-      <h1>
-        {(
-          {
-            starting: "Starting scanner",
-            downloading: "Downloading snapshot",
-            validating: "Validating archive",
-            inspecting: "Inspecting files",
-            advisories: "Checking advisories",
-          } as Record<string, string>
-        )[progress.stage] || "Scanning"}
+      <h1 role="status">
+        {stopping
+          ? "Stopping scan…"
+          : (
+              {
+                preparing: "Preparing scanner",
+                starting: "Starting scanner",
+                downloading: "Downloading snapshot",
+                validating: "Validating archive",
+                inspecting: "Inspecting files",
+                advisories: "Checking advisories",
+              } as Record<string, string>
+            )[progress.stage] || "Scanning"}
       </h1>
       <p>{safeText(title(target))}</p>
       <p>
         {count(progress.files, "file")} found · {seconds}s elapsed
       </p>
+      <button
+        className="outline stop"
+        disabled={stopping || progress.stage === "preparing"}
+        onClick={cancel}
+      >
+        <X /> {stopping ? "Cancelling…" : "Cancel scan"}
+      </button>
     </section>
   );
 }
@@ -145,6 +166,9 @@ function App() {
   const [progress, setProgress] = useState<Progress | null>(null),
     [error, setError] = useState(""),
     [confirm, setConfirm] = useState(false);
+  const active = useRef<number | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
   const [ready, setReady] = useState<"Starting" | "Ready" | "Unavailable">(
     "Starting",
   );
@@ -169,6 +193,7 @@ function App() {
     }
   }
   function navigate(next: Page) {
+    setCancelled(false);
     setPage(next);
     setConfirm(false);
     setError("");
@@ -193,17 +218,37 @@ function App() {
       });
     reload();
   }, []);
+  async function cancel() {
+    const id = active.current;
+    if (id === null || stopping) return;
+    setStopping(true);
+    try {
+      await cancelScan(id);
+    } catch {
+      if (active.current !== id) return;
+      setStopping(false);
+      setError("Could not stop the scan. Please retry.");
+    }
+  }
   async function start(t: Target, coordinates: string[] = []) {
-    if (progress || !valid(t) || !inRange || ready !== "Ready") return;
+    if (active.current !== null || !valid(t) || !inRange || ready !== "Ready")
+      return;
+    const id = crypto.getRandomValues(new Uint32Array(1))[0];
+    active.current = id;
+    setCancelled(false);
+    setStopping(false);
     setTarget(t);
     setError("");
-    setProgress({ stage: "starting", files: 0 });
+    setProgress({ stage: "preparing", files: 0 });
     try {
       const { report, saved } = await inspect(
+        id,
         t,
         settings,
         coordinates,
-        setProgress,
+        (event) => {
+          if (active.current === id) setProgress(event);
+        },
       );
       setResult({ target: t, report });
       navigate("Scan results");
@@ -212,12 +257,19 @@ function App() {
         else setError("Scan complete. The history summary could not be saved.");
       }
     } catch (err) {
+      if (err === "scan_cancelled") {
+        setError("");
+        setCancelled(true);
+        document.querySelector("main")?.scrollTo(0, 0);
+        return;
+      }
       setError(
         typeof err === "string"
           ? safeText(err)
           : "The scanner could not finish. Check the target and try again.",
       );
     } finally {
+      active.current = null;
       setProgress(null);
     }
   }
@@ -360,6 +412,19 @@ function App() {
           <HardDrive /> Local engine
         </div>
         <div className="content">
+          {cancelled && (
+            <div className="row cancelled" role="status">
+              <span className="grow">
+                Scan cancelled. No new report or history entry was saved.
+              </span>
+              <button
+                aria-label="Dismiss cancellation"
+                onClick={() => setCancelled(false)}
+              >
+                <X />
+              </button>
+            </div>
+          )}
           {error && (
             <div className="row notice" role="alert">
               <span className="grow">{error}</span>
@@ -369,7 +434,12 @@ function App() {
             </div>
           )}
           {progress ? (
-            <Running progress={progress} target={target} />
+            <Running
+              progress={progress}
+              target={target}
+              stopping={stopping}
+              cancel={cancel}
+            />
           ) : page === "New scan" ? (
             <>
               <Hero />
