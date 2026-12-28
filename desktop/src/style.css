@@ -534,6 +534,37 @@ pre {
   margin-top: 12px;
   overflow: auto;
 }
+.tableWrap p,
+th {
+  padding: 10px 13px;
+  margin: 0;
+  font-size: 13px;
+}
+th {
+  text-align: left;
+  background: var(--surface);
+  font-weight: 600;
+}
+.selected-packages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 16px;
+}
+.selected-packages button {
+  padding: 6px 9px;
+  background: var(--active);
+  border-radius: 6px;
+  font-size: 13px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+  button {
+    transition: none;
+  }
+}
 table {
   width: 100%;
   font-size: 13px;

@@ -1,7 +1,23 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { Results } from "./Results";
+import { Results, Rows } from "./Results";
 import type { Report, Finding } from "./model";
+
+test("large file lists start with a bounded, labelled table and escape filenames", () => {
+  const html = renderToStaticMarkup(
+    <Rows
+      headers={["Path", "Size"]}
+      rows={Array.from({ length: 10000 }, (_, n) => [
+        "<sample" + n + ">",
+        "1 KB",
+      ])}
+    />,
+  );
+  expect(html).toContain('<th scope="col">Path</th>');
+  expect(html).toContain("&lt;sample99&gt;");
+  expect(html).not.toContain("&lt;sample100&gt;");
+  expect(html).toContain("Show more");
+});
 
 const finding: Finding = {
   id: "F1",

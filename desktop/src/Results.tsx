@@ -132,12 +132,21 @@ export function Catalog({ rules }: { rules: Rule[] }) {
     </>
   );
 }
-function Rows({ rows }: { rows: string[][] }) {
+export function Rows({
+  rows,
+  headers,
+}: {
+  rows: string[][];
+  headers: string[];
+}) {
   const [q, query] = useState(""),
     [n, more] = useState(100);
-  const filtered = rows.filter((row) =>
-    row.join(" ").toLowerCase().includes(q.toLowerCase()),
-  );
+  const needle = q.trim().toLowerCase();
+  const filtered = needle
+    ? rows.filter((row) =>
+        row.some((cell) => safeText(cell).toLowerCase().includes(needle)),
+      )
+    : rows;
   return (
     <>
       <div className="entry">
@@ -153,7 +162,20 @@ function Rows({ rows }: { rows: string[][] }) {
         />
       </div>
       <div className="panel tableWrap">
+        <p role="status">
+          {Math.min(n, filtered.length).toLocaleString()} of{" "}
+          {filtered.length.toLocaleString()} matching rows
+        </p>
         <table>
+          <thead>
+            <tr>
+              {headers.map((label) => (
+                <th scope="col" key={label}>
+                  {label}
+                </th>
+              ))}
+            </tr>
+          </thead>
           <tbody>
             {filtered.slice(0, n).map((row, i) => (
               <tr key={i}>
@@ -196,6 +218,14 @@ export function Results({
 }) {
   const [tab, set] = useState<Section>("Findings"),
     [keys, pick] = useState<string[]>([]);
+  const [packageQuery, setPackageQuery] = useState("");
+  const [packageLimit, setPackageLimit] = useState(100);
+  const packages =
+    tab === "Dependencies"
+      ? (report.osv_preview?.filter((key) =>
+          key.toLowerCase().includes(packageQuery.trim().toLowerCase()),
+        ) ?? [])
+      : [];
   const c = report.coverage;
   return (
     <>
@@ -264,8 +294,21 @@ export function Results({
                 packages. OSV can see your IP address. GitHub targets will be
                 downloaded again.
               </p>
+              <div className="entry">
+                <Search />
+                <input
+                  aria-label="Filter eligible OSV packages"
+                  placeholder="Filter eligible packages"
+                  value={packageQuery}
+                  onChange={(event) => {
+                    setPackageQuery(event.target.value);
+                    setPackageLimit(100);
+                  }}
+                />
+              </div>
               <div className="coordinates">
-                {report.osv_preview.map((k) => (
+                {packages.length === 0 && <p>No matching packages.</p>}
+                {packages.slice(0, packageLimit).map((k) => (
                   <label key={k} className="row">
                     <input
                       type="checkbox"
@@ -282,7 +325,32 @@ export function Results({
                     {safeText(k)}
                   </label>
                 ))}
+                {packages.length > packageLimit && (
+                  <button
+                    className="outline"
+                    onClick={() => setPackageLimit(packageLimit + 100)}
+                  >
+                    Show more packages
+                  </button>
+                )}
               </div>
+              {keys.length > 0 && (
+                <>
+                  <p>Selected for transmission to OSV</p>
+                  <ul className="selected-packages">
+                    {keys.map((key) => (
+                      <li key={key}>
+                        <button
+                          onClick={() => pick(keys.filter((k) => k !== key))}
+                          aria-label={"Remove " + key}
+                        >
+                          {safeText(key)} ×
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
               <button
                 className="primary"
                 disabled={!canScan || !keys.length}
@@ -294,6 +362,14 @@ export function Results({
           )}
           <Rows
             key={tab}
+            headers={[
+              "Ecosystem",
+              "Package",
+              "Version",
+              "Manifest",
+              "Status",
+              "Advisories",
+            ]}
             rows={report.dependencies.map((d) => [
               d.ecosystem,
               d.name,
@@ -309,6 +385,7 @@ export function Results({
       ) : tab === "Inventory" ? (
         <Rows
           key={tab}
+          headers={["Path", "Language", "Size", "Roles"]}
           rows={report.inventory.files.map((f) => [
             f.path,
             f.language || "—",
@@ -319,6 +396,7 @@ export function Results({
       ) : (
         <Rows
           key={tab}
+          headers={["Path", "Reason"]}
           rows={report.skipped.map((s) => [s.path, readable(s.reason)])}
         />
       )}
