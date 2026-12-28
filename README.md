@@ -25,6 +25,33 @@ py -3.14 -I -m venv .venv
 .\.venv\Scripts\python.exe -I -m pip install --only-binary=:all: "packaging>=26,<27" "pytest>=8.4,<10" tree-sitter==0.27.0 tree-sitter-python==0.25.0 tree-sitter-javascript==0.25.0 tree-sitter-typescript==0.23.2 tree-sitter-bash==0.25.1 tree-sitter-powershell==0.26.4
 ~~~
 
+## Scan profiles
+
+Choose **Standard**, **Deep**, or **Large repository** on New scan or in Settings. Start with Deep for a project near 100,000 files. Choose Large repository when there are more files, many directories or a larger download. Selecting a profile restores its numeric limits and keeps your history and exclusion choices. You can adjust individual values in **Scan limits**.
+
+| Budget | Standard | Deep | Large repository |
+|---|---:|---:|---:|
+| Regular files | 20,000 | 100,000 | 500,000 |
+| Combined files and folders | 30,000 | 150,000 | 750,000 |
+| Analysis time | 60 s | 600 s | 1,800 s |
+| Per file | 1 MiB | 4 MiB | 8 MiB |
+| Total bytes read | 64 MiB | 512 MiB | 1,536 MiB |
+| GitHub download | 32 MiB | 256 MiB | 1 GiB |
+| Download time | 60 s | 300 s | 900 s |
+| Expanded archive | 64 MiB | 512 MiB | 1,536 MiB |
+| ZIP index | 8 MiB | 32 MiB | 128 MiB |
+
+Each budget applies independently. A repository under the file cap can still exceed the byte, time, entry or finding limits. All profiles retain the default 200-fold compression ratio ceiling, 32 levels of nesting, 2,000 findings and 10,000 dependency entries.
+
+Use --profile standard, --profile deep or --profile large with either CLI command. Explicit numeric flags override individual preset values. Without a named profile the CLI uses Standard limits and shares the analysis timer with the download unless you supply --max-download-seconds.
+
+~~~powershell
+.\.venv\Scripts\python.exe -I sentry.py scan .\src --profile deep --format json
+.\.venv\Scripts\python.exe -I sentry.py scan .\src --profile large --progress
+~~~
+
+**Exclude build and dependency folders** is off by default. The CLI equivalent is --exclude-generated. It skips directories named node_modules, .venv, __pycache__, dist, build, target or vendor, ignoring case. Each skipped subtree is recorded once. These folders can contain important findings. Exclusions never reduce GitHub download sizes or bypass archive safety checks.
+
 ## Inspect a public GitHub repository
 
 Use the dedicated github command with a public HTTPS repository URL. The ordinary scan command only accepts local paths.
@@ -45,10 +72,10 @@ Sentry reads the [GitHub ZIP snapshot](https://docs.github.com/en/rest/repos/con
 | --max-extracted-bytes | 67,108,864 (64 MiB across entries) |
 | --max-zip-ratio | 200 per member |
 | --max-file-bytes | 1,048,576 (1 MiB) |
-| --max-seconds | 30 shared by fetch, validation and analysis unless a separate download budget is set |
+| --max-seconds | 60 shared by fetch, validation and analysis unless a separate download budget is set |
 | --max-download-seconds | Optional. When supplied, --max-seconds covers archive validation and analysis |
 
-The ZIP must use standard stored or DEFLATE entries and one wrapper directory. ZIP64, encryption, unsafe paths, aliases, links, special files and violations of the archive entry, depth, expansion or compression ratio limits reject the snapshot. The central directory has an 8 MiB cap and nesting has a hard ceiling of 128. Sentry validates metadata for the whole bounded index before inspecting file contents. Oversized files still count toward expansion limits. They are listed and skipped without decompressing them. Nested archives stay opaque.
+The ZIP must use stored or DEFLATE entries and one wrapper directory. Sentry accepts single-volume ZIP64 with a fixed-size end record and contiguous locator. Split volumes, encryption, unsafe paths, aliases, links, special files and violations of archive limits reject the snapshot. The hard ceilings are 750,000 entries plus the wrapper directory, a 128 MiB index and 128 levels of nesting. Sentry validates the entire bounded index before inspecting file contents. Oversized files still count toward expansion limits. They are listed and skipped without decompressing them. Nested archives stay opaque.
 
 If the file count limit is reached, the report retains earlier findings and shows partial coverage. After archive validation, coverage.snapshot_files gives the total number of regular files, while coverage.files_found counts those inventoried. Local scans may stop before the total is known. The Skipped list records the stop point once. It cannot enumerate every file beyond that point.
 
@@ -62,7 +89,7 @@ The JSON source object contains the repository, HEAD reference, download byte co
 - Read coverage and skipped entries first. Counts include observed regular files even if their content was skipped. Directory counts exclude the root. A skipped directory represents an uncounted subtree. Early stops omit unknown entries. Text coverage requires completion of the applicable checks. A partial file can still generate findings.
 - JSON includes file paths, roles, extensions, language hints, sizes, findings, limits, skips and coverage. Language hints use suffixes. Each finding includes severity, confidence, redacted evidence, an explanation, possible impact and a review action. A null line identifies file-level or parsed manifest evidence.
 - Partial coverage is expected in many repositories. Sentry skips .git directories, links, archives, binary files, invalid UTF-8 and oversized files. No .gitignore exclusions. JSON with duplicate keys is considered invalid. Lines over 16,384 characters get prefix-only matching and a skip record. Relative paths over 1,024 characters are skipped.
-- Defaults are 20,000 regular files, 30,000 directory entries, 1 MiB per file, 64 MiB total, 32 directory levels below the root, 30 seconds and 2,000 findings. Use scan --help for overrides. Raising limits increases memory and time exposure. The deadline is cooperative.
+- The CLI spools inventory and skipped rows to temporary storage as needed. The extension summary groups new suffixes after 10,000 distinct extensions under [other]. The inventory keeps each file's extension. Use scan --help for overrides. Raising limits increases memory, disk and time exposure. The deadline is cooperative.
 
 ## Agent instructions and settings
 
@@ -177,13 +204,15 @@ For portable use, extract the **entire** Sentry-windows-x64.zip into a trusted l
 
 Choose **Local folder** or enter a public repository under **GitHub URL**. Adjust the limits before starting. A partial scan means coverage or analysis was incomplete. Check the Skipped tab and any stop reason. The Dependencies tab offers an optional rescan for selected exact package versions. This contacts OSV and downloads the default branch again for GitHub scans. The snapshot may have changed.
 
-The desktop gives GitHub downloads 60 seconds by default and reserves the full **Analysis time** for validation and inspection. Each timer can be set from 1 to 300 seconds. A Windows monitor stops the GitHub scan job after 20 seconds without transfer progress during startup or download. Socket timeouts can end it sooner. The monitor disarms when validation starts. The download display uses actual byte counts and only estimates completion if GitHub provides a total.
+The desktop reserves the full **Analysis time** for validation and inspection. A Windows monitor stops the GitHub scan job after 20 seconds without transfer progress during startup or download. Socket timeouts can end it sooner. The monitor disarms when validation starts. The download display uses actual byte counts and only estimates completion if GitHub provides a total. Once the archive has been indexed, the inventory can show a file total unless folder exclusions are enabled.
 
-**File count** defaults to 20,000 and can be raised to 50,000. The combined file and folder budget starts at 30,000 and rises with file counts above 20,000, up to 60,000. Higher limits use more time and memory. Choose **Adjust scan limits** in a partial result to reopen the target, edit the limit and start a fresh scan. For larger trees, inspect smaller local folders and keep track of which folders you covered.
+Raising **File count** manually also reserves room for folders, with a combined budget of at least 1.5 times the file limit, rounded down. Other profile budgets remain in effect. Choose **Adjust scan limits** in a partial result to reopen the target and start a fresh scan. If a project exceeds the largest profile, inspect smaller local folders separately and track coverage.
 
 The coverage summary separates binary files, oversized files and incomplete text checks. The review list can group adjacent matches of the same rule and confidence in a file. Select the group to see each finding ID, line and redacted evidence. Path hints suggest context only. Severity counts and both export formats include all individual findings.
 
-The latest report stays in memory until replaced or the desktop closes. Settings persist in the local WebView profile. History is off by default. Enabling it stores the last 20 summaries in plain text in `%LOCALAPPDATA%\dev.sentry.inspector\history.sqlite3`. This includes full target paths or public URLs, dates, status and counts. Disabling saves leaves existing entries in place. Clear them from History. Reusing a target fills the form without automatically starting a new scan.
+Sentry holds the latest report summary in memory. An unnamed SQLite database stores the inventory and skipped entries, including relative paths, in temporary storage. Its disk budget is 2 GiB per report. The desktop reads 100 rows at a time. Closing Sentry or replacing a report releases its temporary database. During a new scan both databases can exist. Temporary storage is unencrypted.
+
+Settings persist in the local WebView profile. History is off by default. Enabling it stores the last 20 summaries in plain text in `%LOCALAPPDATA%\dev.sentry.inspector\history.sqlite3`. This includes full target paths or public URLs, dates, status and counts. Disabling saves leaves existing entries in place. Clear them from History. Reusing a target fills the form without automatically starting a new scan.
 
 ### Exporting a report
 
@@ -207,7 +236,7 @@ npm --prefix desktop ci
 
 The script runs frontend and native tests, builds the embedded Tauri interface, verifies the copied engine hash and writes `dist\Sentry-windows-x64.zip`. With `-Installer` it also uses Tauri's NSIS bundler to produce `dist\Sentry-Setup-x64.exe`. The first installer build may download the packaging tools. There is no separate web server. On a GNU toolchain, use a resource compiler that handles spaces in paths and a linker that preserves Tauri's Common Controls v6 manifest. The sidecar is an independent process. The target suffix is used for Tauri packaging.
 
-The native bridge accepts a folder selection, rule listing, bounded scan requests, cancellation by scan ID and local history actions. It exposes no shell command or general file access to the interface. A report over 32 MiB is rejected. Scan time limits remain cooperative. Installer signing, third-party notices for public redistribution and validation on clean Windows 10 and 11 machines remain open.
+The native bridge exposes no shell command or general file access. The scanner job has a 1.5 GiB combined memory limit. Inventory and skipped entries travel individually with a 32 KiB row cap. The remaining summary has a 32 MiB limit. A large ZIP still needs memory for metadata. Scans can fail if memory or disk runs out. Analysis time limits remain cooperative. Installer signing, third-party notices for public redistribution and validation on clean Windows 10 and 11 machines remain open.
 
 ### Stopping an inspection
 
@@ -222,3 +251,11 @@ From an interactive Windows session, run `.\tools\test_desktop.ps1` after buildi
 Run `.\tools\test_desktop.ps1 -Installer` with 7-Zip on PATH or provide the absolute path to 7z.exe using `-SevenZip`. It checks the extracted files against the release build and runs the same desktop scenarios. This test leaves installed applications and shortcuts alone. Test installation, upgrade and uninstallation on clean Windows machines before distribution.
 
 The desktop tests also exercise a one-file cutoff and an adjusted rescan. To add a live scan, pass -GitHubSample followed by an authorized public owner/repository name. This contacts GitHub. The default suite stays offline.
+
+Add -Scale to exercise Deep with 100,000 disposable local text files instead of 201. The synthetic ZIP64 checks below generate small four-byte files. They test count boundaries and storage, without predicting performance on source-heavy projects.
+
+~~~powershell
+.\.venv\Scripts\python.exe -I -B tools\validate_large.py deep
+.\.venv\Scripts\python.exe -I -B tools\validate_large.py large
+cargo test --locked --manifest-path desktop\src-tauri\Cargo.toml -- --include-ignored
+~~~
