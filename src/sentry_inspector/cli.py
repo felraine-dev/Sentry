@@ -3,9 +3,11 @@ import argparse
 from dataclasses import asdict
 import json
 
+from .advisories import check_advisories, preview
 from .filesystem import Rejected
+from .github import scan_github
 from .rules import RULES
-from .scanner import Limits, scan
+from .scanner import Limits, SCHEMA_VERSION, scan
 
 
 def quoted(value):
@@ -15,13 +17,36 @@ def quoted(value):
 def print_report(report):
     c = report["coverage"]
     print(f"Sentry | {report['status']} | {c['duration_ms']} ms")
+    if "source" in report:
+        source = report["source"]
+        print(f"GitHub {source['repository']} ({source['ref']}) | {source['download_bytes']} bytes")
+        print("Archive SHA-256:", source["archive_sha256"])
     print(f"{c['files_found']} files, {c['directories_found']} directories, "
           f"{c['text_files_analyzed']} text files analyzed, {c['bytes_read']} bytes read")
     print(f"{len(report['findings'])} findings, {c['skipped_entries']} skipped entries")
+    if report["dependencies"]:
+        rows = report["dependencies"]
+        unresolved = sum(d["status"] == "unresolved" for d in rows)
+        unchecked = sum(d["status"] == "unchecked" for d in rows)
+        print(f"{len(rows)} dependency entries, {unresolved} unresolved, {unchecked} unchecked")
+    if "osv_preview" in report:
+        print("Offline preview. Use --osv with each trusted public coordinate to send it to api.osv.dev.")
+        for label in report["osv_preview"]:
+            print(" ", label)
+    if "osv" in report:
+        print("OSV results by exact version. No match does not rule out vulnerabilities.")
+        for label, result in report["osv"]["results"].items():
+            print(" ", label, result["status"], *result.get("ids", []))
+        if report["osv"]["omitted_findings"]:
+            print("Finding limit reached. Additional matches appear in OSV results.")
+    elif report["dependencies"]:
+        print("No vulnerability lookups performed.")
     for f in report["findings"]:
         location = quoted(f["path"])
         if f["line_start"]:
             location += f":{f['line_start']}"
+            if f["line_end"] != f["line_start"]:
+                location += f"-{f['line_end']}"
         print(f"{f['rule_id']} [{f['severity']}, {f['confidence']} confidence] "
               f"{location} {f['title']}")
         print("  Evidence:", ascii(f["evidence"]))
@@ -33,16 +58,29 @@ def print_report(report):
     print(report["warning"])
 
 
+def scan_options(inspect):
+    inspect.add_argument("--format", choices=("text", "json"), default="text")
+    mode = inspect.add_mutually_exclusive_group()
+    mode.add_argument("--osv-preview", action="store_true",
+                      help="list exact coordinates locally without sending them")
+    mode.add_argument("--osv", action="append", metavar="ECOSYSTEM:NAME@VERSION",
+                      help="send this exact public coordinate to api.osv.dev (repeat up to 50)")
+    for key, value in asdict(Limits()).items():
+        inspect.add_argument("--" + key.replace("_", "-"), type=int,
+                             default=value, help=f"default {value}")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="sentry", description="Inspect before you execute.")
     commands = parser.add_subparsers(required=True, dest="action")
     commands.add_parser("rules").add_argument("operation", choices=["list"])
-    inspect = commands.add_parser("scan")
-    inspect.add_argument("path")
-    inspect.add_argument("--format", choices=("text", "json"), default="text")
-    for key, value in asdict(Limits()).items():
-        inspect.add_argument("--" + key.replace("_", "-"), type=int,
-                             default=value, help=f"default {value}")
+    local = commands.add_parser("scan", allow_abbrev=False, help="inspect a local directory")
+    local.add_argument("path")
+    scan_options(local)
+    remote = commands.add_parser("github", allow_abbrev=False,
+                                 help="download and inspect a public GitHub default branch")
+    remote.add_argument("url", help="https://github.com/OWNER/REPOSITORY")
+    scan_options(remote)
     args = parser.parse_args(argv)
     if args.action == "rules":
         for rule in RULES:
@@ -50,12 +88,17 @@ def main(argv=None):
         return 0
     try:
         limits = Limits(**{key: getattr(args, key) for key in asdict(Limits())})
-        if not args.path:
-            raise Rejected("invalid_root")
-        report = scan(args.path, limits)
+        if args.action == "github":
+            report = scan_github(args.url, limits)
+        else:
+            report = scan(args.path, limits)
+        if args.osv_preview:
+            report["osv_preview"] = preview(report)
+        elif args.osv:
+            check_advisories(report, args.osv)
     except (OSError, ValueError, OverflowError) as exc:
         reason = str(exc) if isinstance(exc, Rejected) else "invalid_limits_or_inaccessible_root"
-        error = dict(schema_version="1.0", status="error", error=reason)
+        error = dict(schema_version=SCHEMA_VERSION, status="error", error=reason)
         print(quoted(error) if args.format == "json" else f"Sentry: {reason}")
         return 2
     if args.format == "json":
