@@ -132,15 +132,23 @@ fn run(args: &[String], progress: Option<Channel<Progress>>) -> Result<Value, Fa
     }
     let output: Value = serde_json::from_slice(&data).map_err(|_| BAD_REPORT)?;
     match (status.code(), output["status"].as_str()) {
- (Some(0),None) if output.is_array() && args[0]=="rules"=>Ok(output),
- (Some(0),Some("complete"))|(Some(1),Some("partial")) if output["schema_version"]=="1.1" && output["findings"].is_array()=>Ok(output),
- (Some(2),_)=>Err(match output["error"].as_str(){
- Some("osv_selection_not_in_preview")=>"Dependencies changed. Scan again before selecting packages.",
- _ if args[0]=="github"=>"Could not inspect this public repository. Check its URL, availability and archive limits.",
- _=>"Cannot inspect this folder. Check its path, permissions and filesystem restrictions."
- }),
- _=>Err(BAD_REPORT)
- }
+        (Some(0), None) if output.is_array() && args[0] == "rules" => Ok(output),
+        (Some(0), Some("complete")) | (Some(1), Some("partial"))
+            if output["schema_version"] == "1.1" && output["findings"].is_array() =>
+        {
+            Ok(output)
+        }
+        (Some(2), _) => Err(match output["error"].as_str() {
+            Some("osv_selection_not_in_preview") => {
+                "Dependencies changed. Scan again before selecting packages."
+            }
+            _ if args[0] == "github" => {
+                "Could not inspect this public repository. Check its URL, availability and archive limits."
+            }
+            _ => "Cannot inspect this folder. Check its path, permissions and filesystem restrictions.",
+        }),
+        _ => Err(BAD_REPORT),
+    }
 }
 
 #[tauri::command]

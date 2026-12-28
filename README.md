@@ -164,4 +164,23 @@ Use the trusted checkout and virtual environment prepared above. The following c
 
 The [Tauri v2 sidecar convention](https://v2.tauri.app/develop/sidecar/) uses a target-specific build filename. The harness copies just this file as sentry-engine.exe into a temporary directory, restricts PATH, checks all parser grammars, compares JSON excluding elapsed time, and tests exit codes 0, 1 and 2. PyInstaller unpacks its trusted runtime temporarily. The internal parser child launches the same executable with one fixed worker switch and exchanges data via pipes.
 
-The harness tests the process contract independently of Tauri. A clean Windows 10/11 matrix, Tauri host integration, cancellation of the whole process tree, signing, persistent history and the desktop installer remain release work.
+## Windows desktop preview
+
+Extract the complete portable ZIP into a trusted, writable location separate from the repositories being inspected. Open Sentry.exe as a normal user. Keep the engine and any loader DLL beside it. The desktop needs the Microsoft Edge WebView2 runtime. The preview is unsigned.
+
+Choose **Local folder** or enter a public repository under **GitHub URL**. Adjust the limits before starting. A partial scan means coverage or analysis was incomplete. Check the Skipped tab and any stop reason. The Dependencies tab offers an optional rescan for selected exact package versions. This contacts OSV and downloads the default branch again for GitHub scans. The snapshot may have changed.
+
+Reports live in memory. Settings persist in the local WebView profile. History is off by default. Enabling it stores the last 20 summaries in plain text in `%LOCALAPPDATA%\dev.sentry.inspector\history.sqlite3`. This includes full target paths or public URLs, dates, status and counts. Disabling saves leaves existing entries in place. Clear them from History. Reusing a target fills the form without automatically starting a new scan.
+
+### Build from this trusted checkout
+
+Use PowerShell 7.4+, Node.js 24, Rust stable for Windows x64 and a matching native C/C++ toolchain. The standard Windows setup uses Visual Studio C++ Build Tools with the Windows SDK. Build and validate the Python sidecar above first. Use a trusted toolchain and the checked-in lockfiles.
+
+~~~powershell
+npm --prefix desktop ci
+.\tools\build_desktop.ps1
+~~~
+
+The script runs frontend and native tests, builds the embedded Tauri interface, verifies the copied engine hash and writes `dist\Sentry-windows-x64.zip`. There is no separate web server. On a GNU toolchain, use a resource compiler that handles spaces in paths and a linker that preserves Tauri's Common Controls v6 manifest. The sidecar is an independent process. The target suffix is used for Tauri packaging.
+
+The native bridge accepts a folder selection, rule listing, bounded scan requests and local history actions. It exposes no shell command or general file access to the interface. A report over 32 MiB is rejected. Scan time limits remain cooperative. Whole-process cancellation, installer signing, third-party notices for public redistribution and validation on clean Windows 10 and 11 machines remain open.
