@@ -8,7 +8,7 @@ from .advisories import check_advisories, preview
 from .filesystem import Rejected
 from .github import scan_github
 from .rules import RULES
-from .scanner import Limits, SCHEMA_VERSION, scan
+from .scanner import DOWNLOAD_SECONDS, PROFILES, Limits, SCHEMA_VERSION, scan
 
 
 def quoted(value):
@@ -65,6 +65,7 @@ def print_report(report):
 
 
 def scan_options(inspect):
+    inspect.add_argument("--profile", choices=PROFILES, help="preset limits, overridden by explicit flags")
     inspect.add_argument("--progress", action="store_true", help="write JSON progress events to stderr")
     inspect.add_argument("--format", choices=("text", "json"), default="text")
     mode = inspect.add_mutually_exclusive_group()
@@ -74,7 +75,7 @@ def scan_options(inspect):
                       help="send this exact public coordinate to api.osv.dev (repeat up to 50)")
     for key, value in asdict(Limits()).items():
         inspect.add_argument("--" + key.replace("_", "-"), type=int,
-                             default=value, help=f"default {value}")
+                             help=f"standard {value}")
 
 
 def main(argv=None):
@@ -106,12 +107,19 @@ def main(argv=None):
 
     progress = event if args.progress else None
     try:
-        limits = Limits(**{key: getattr(args, key) for key in asdict(Limits())})
+        options = asdict(PROFILES[args.profile or "standard"])
+        options.update({key: getattr(args, key) for key in options if getattr(args, key) is not None})
+        limits = Limits(**options)
         if args.action == "github":
+            seconds = args.max_download_seconds
+            if seconds is None and args.profile:
+                seconds = DOWNLOAD_SECONDS[args.profile]
             report = scan_github(args.url, limits, progress=progress, transfer=progress,
-                                 download_seconds=args.max_download_seconds)
+                                 download_seconds=seconds)
         else:
             report = scan(args.path, limits, progress=progress)
+        if args.profile:
+            report["profile"] = args.profile
         if args.osv_preview:
             report["osv_preview"] = preview(report)
         elif args.osv:

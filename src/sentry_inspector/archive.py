@@ -12,7 +12,7 @@ from .filesystem import Rejected
 # Standard single-volume ZIP only. Bound the index before ZipFile allocates entries.
 END = struct.Struct("<4s4H2IH")
 LOCAL = struct.Struct("<4s5H3I2H")
-MAX_INDEX = 8 * 1024 * 1024
+MAX_INDEX = 128 * 1024 * 1024
 CHUNK = 65536
 
 
@@ -39,7 +39,7 @@ def preflight(stream, limits, check):
         raise Rejected("invalid_zip")
     if count > limits.max_entries + 1:
         raise Rejected("entry_limit")
-    if size > MAX_INDEX:
+    if size > min(MAX_INDEX, limits.max_index_bytes):
         raise Rejected("archive_index_limit")
     if start + pos >= 20:
         stream.seek(start + pos - 20)

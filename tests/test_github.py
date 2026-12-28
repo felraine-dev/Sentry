@@ -163,6 +163,13 @@ def test_file_limit_preserves_partial_github_report(monkeypatch, capsys, tmp_pat
     assert not list(tmp_path.iterdir())
 
 
+def test_download_profile_override(monkeypatch, capsys):
+    for flags, expected in [([], 900), (["--max-download-seconds", "42"], 42)]:
+        mock_requests(monkeypatch, Response(status=302, Location=TARGET), Response(sample()))
+        assert main(["github", URL, "--profile", "large", "--format", "json", *flags]) == 0
+        assert json.loads(capsys.readouterr().out)["limits"]["max_download_seconds"] == expected
+
+
 def test_github_cli_budget(monkeypatch, capsys):
     mock_requests(monkeypatch, Response(status=302, Location=TARGET), Response(sample()))
     assert main(["github", URL, "--max-download-bytes", "1"]) == 2
