@@ -12,6 +12,7 @@
   },
   "bundle": {
     "active": true,
+    "useLocalToolsDir": true,
     "targets": ["nsis"],
     "externalBin": ["binaries/sentry-engine"],
     "resources": { "../node_modules/@fontsource-variable/inter/LICENSE": "Inter-LICENSE.txt" },
