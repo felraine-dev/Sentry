@@ -183,4 +183,14 @@ npm --prefix desktop ci
 
 The script runs frontend and native tests, builds the embedded Tauri interface, verifies the copied engine hash and writes `dist\Sentry-windows-x64.zip`. There is no separate web server. On a GNU toolchain, use a resource compiler that handles spaces in paths and a linker that preserves Tauri's Common Controls v6 manifest. The sidecar is an independent process. The target suffix is used for Tauri packaging.
 
-The native bridge accepts a folder selection, rule listing, bounded scan requests and local history actions. It exposes no shell command or general file access to the interface. A report over 32 MiB is rejected. Scan time limits remain cooperative. Whole-process cancellation, installer signing, third-party notices for public redistribution and validation on clean Windows 10 and 11 machines remain open.
+The native bridge accepts a folder selection, rule listing, bounded scan requests, cancellation by scan ID and local history actions. It exposes no shell command or general file access to the interface. A report over 32 MiB is rejected. Scan time limits remain cooperative. Installer signing, third-party notices for public redistribution and validation on clean Windows 10 and 11 machines remain open.
+
+### Stopping an inspection
+
+Select **Cancel scan** during startup, analysis, download or advisory lookup. Sentry stops the Windows job containing this scan's launcher, engine and parser, then removes the private temporary directory. An accepted cancellation discards the pending report and skips the history write. Earlier reports remain available. A request that arrives after the engine has finalized its result cannot undo it. Cancellation also cannot retract requests already sent to GitHub or OSV.
+
+Wait for confirmation before closing the window. Unexpected desktop termination closes the job handle but can leave temporary files behind.
+
+### Desktop integration tests
+
+From an interactive Windows session, run `.\tools\test_desktop.ps1` after building the portable ZIP. This offline test extracts a fresh copy, drives the native controls, cancels an inspection while a syntax worker is running, verifies cleanup and rescans synthetic fixtures. It needs Windows accessibility support and a usable WebView2 runtime.
