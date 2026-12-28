@@ -84,6 +84,8 @@ def main(argv=None):
     remote = commands.add_parser("github", allow_abbrev=False,
                                  help="download and inspect a public GitHub default branch")
     remote.add_argument("url", help="https://github.com/OWNER/REPOSITORY")
+    remote.add_argument("--max-download-seconds", type=int,
+                        help="separate GitHub download budget (default shares --max-seconds)")
     scan_options(remote)
     args = parser.parse_args(argv)
     if args.action == "rules":
@@ -94,14 +96,15 @@ def main(argv=None):
         for rule in RULES:
             print(rule.rule_id, rule.severity, rule.title)
         return 0
-    def event(stage, files):
-        print(quoted(dict(stage=stage, files=files)), file=sys.stderr, flush=True)
+    def event(stage, files=0, **transfer):
+        print(quoted(dict(stage=stage, files=files, **transfer)), file=sys.stderr, flush=True)
 
     progress = event if args.progress else None
     try:
         limits = Limits(**{key: getattr(args, key) for key in asdict(Limits())})
         if args.action == "github":
-            report = scan_github(args.url, limits, progress=progress)
+            report = scan_github(args.url, limits, progress=progress, transfer=progress,
+                                 download_seconds=args.max_download_seconds)
         else:
             report = scan(args.path, limits, progress=progress)
         if args.osv_preview:

@@ -117,7 +117,7 @@ def test_download_limits_and_cleanup(monkeypatch, tmp_path, data, status, header
 
 @pytest.mark.parametrize("failure", [KeyboardInterrupt, TimeoutError, OSError])
 def test_cleanup_after_cancellation_or_failure(tmp_path, monkeypatch, failure):
-    def interrupt(repo, stream, limits, deadline):
+    def interrupt(repo, stream, limits, deadline, transfer=None):
         stream.write(b"partial")
         assert len(list(tmp_path.iterdir())) == 1
         raise failure("sensitive")
@@ -232,3 +232,70 @@ def test_cancel_during_analysis_cleans_snapshot(tmp_path, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         gh.scan_github(URL)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_progress_uses_real_bytes_without_paths(monkeypatch, capsys, known):
+    data = sample()
+    headers = {"Content-Length": str(len(data))} if known else {}
+    mock_requests(monkeypatch, Response(status=302, Location=TARGET), Response(data, **headers))
+    assert main(["github", URL, "--format", "json", "--progress",
+                 "--max-download-seconds", "15"]) == 0
+    out = capsys.readouterr()
+    assert json.loads(out.out)["limits"]["max_download_seconds"] == 15
+    events = [json.loads(line) for line in out.err.splitlines()]
+    assert [e["stage"] for e in events] == [
+        "contacting", "waiting", "downloading", "validating", "inspecting"]
+    assert events[2]["received"] == len(data)
+    assert events[2]["total"] == (len(data) if known else None)
+    assert events[2]["elapsed_ms"] >= 0
+    assert "example" not in out.err and "README" not in out.err
+
+
+def test_byte_updates_are_throttled_and_final(monkeypatch):
+    ticks = [0.0]
+    monkeypatch.setattr(gh, "monotonic", lambda: ticks[0])
+
+    class Trickle(Response):
+        def read1(self, size):
+            ticks[0] += .1
+            return super().read1(1)
+
+    events = []
+    gh.copy_zip(Trickle(b"12345"), BytesIO(), 5, 10, lambda stage, **e: events.append(e))
+    assert [e["received"] for e in events] == [1, 4, 5]
+    with pytest.raises(Rejected, match="download_timeout"):
+        gh.copy_zip(Trickle(b"12345"), BytesIO(), 5, ticks[0] + .2)
+
+
+def test_stall_cleans_up_and_does_not_leak_errors(monkeypatch, tmp_path, capsys):
+    class Stalled(Response):
+        def read1(self, size):
+            raise TimeoutError("private")
+    mock_requests(monkeypatch, Response(status=302, Location=TARGET), Stalled())
+    assert main(["github", URL, "--format", "json"]) == 2
+    out = capsys.readouterr()
+    assert json.loads(out.out)["error"] == "download_stalled"
+    assert "private" not in out.out and not out.err and not list(tmp_path.iterdir())
+
+
+def test_independent_deadlines_and_legacy_shared_budget(monkeypatch):
+    ticks = [100.0]
+    monkeypatch.setattr(gh, "monotonic", lambda: ticks[0])
+    monkeypatch.setattr("sentry_inspector.scanner.monotonic", lambda: ticks[0])
+
+    class Slow(Response):
+        def read1(self, size):
+            ticks[0] += 1
+            return super().read1(size)
+
+    for budget in (0, -1, 2**31):
+        with pytest.raises(ValueError):
+            gh.scan_github(URL, download_seconds=budget)
+    mock_requests(monkeypatch, Response(status=302, Location=TARGET), Slow(sample()),
+                  Response(status=302, Location=TARGET), Slow(sample()))
+    with pytest.raises(Rejected, match="download_timeout"):
+        gh.scan_github(URL, Limits(max_seconds=1))
+    result = gh.scan_github(URL, Limits(max_seconds=1), download_seconds=5)
+    assert result["status"] == "complete"
+    assert result["source"]["download_ms"] == result["coverage"]["duration_ms"] == 2000
