@@ -1,0 +1,319 @@
+import { useState } from "react";
+import {
+  Search,
+  ShieldAlert,
+  FileText,
+  Package,
+  FolderTree,
+  AlertTriangle,
+  Globe,
+  ChevronRight,
+} from "lucide-react";
+import {
+  type Rule,
+  type Report,
+  type Target,
+  title,
+  filtered,
+  severity,
+  safeText,
+  readable,
+  bytes,
+} from "./model";
+
+function Review({ items }: { items: Rule[] }) {
+  const [q, query] = useState(""),
+    [level, filter] = useState(""),
+    [limit, more] = useState(50);
+  const [selected, select] = useState<Rule>();
+  const list = filtered(items, q, level),
+    chosen = selected && list.includes(selected) ? selected : list[0];
+  const f =
+    chosen && "evidence" in chosen && "path" in chosen
+      ? (chosen as Report["findings"][number])
+      : null;
+  return (
+    <>
+      <div className="levels">
+        {severity.map((s) => (
+          <button
+            key={s}
+            aria-pressed={level === s}
+            onClick={() => {
+              filter(level === s ? "" : s);
+              more(50);
+            }}
+          >
+            <span className={"badge " + s}>{s}</span>
+            <strong>{items.filter((x) => x.severity === s).length}</strong>
+          </button>
+        ))}
+      </div>
+      <div className="entry">
+        <Search />
+        <input
+          aria-label="Search rules or findings"
+          placeholder="Search by title, rule, category or path"
+          value={q}
+          onChange={(e) => {
+            query(e.target.value);
+            more(50);
+          }}
+        />
+      </div>
+      {!chosen ? (
+        <div className="panel block">
+          {items.length
+            ? "No matches for these filters."
+            : "No findings recorded. Check scan coverage for skipped files and limitations."}
+        </div>
+      ) : (
+        <div className="split">
+          <div className="panel list">
+            {list.slice(0, limit).map((r, i) => (
+              <button
+                key={i}
+                aria-pressed={r === chosen}
+                onClick={() => select(r)}
+              >
+                <div>
+                  <span className={"badge " + r.severity}>{r.severity}</span>{" "}
+                  {r.rule_id}
+                </div>
+                <strong>{r.title}</strong>
+                {"path" in r && <small>{safeText(String(r.path))}</small>}
+              </button>
+            ))}
+            {limit < list.length && (
+              <button onClick={() => more(limit + 50)}>Show more</button>
+            )}
+          </div>
+          <article className="panel block detail" key={f?.id || chosen.rule_id}>
+            <span className={"badge " + chosen.severity}>
+              {chosen.severity}
+            </span>{" "}
+            {chosen.rule_id} · {chosen.confidence} confidence
+            <h2>{chosen.title}</h2>
+            <p>{chosen.explanation}</p>
+            {f && (
+              <>
+                <h3>
+                  <FileText /> Evidence
+                </h3>
+                <code>
+                  {safeText(f.path)}
+                  {f.line_start ? ":" + f.line_start : ""}
+                </code>
+                <pre>{safeText(f.evidence)}</pre>
+              </>
+            )}
+            <h3>Potential impact</h3>
+            <p>{chosen.potential_impact}</p>
+            <h3>Recommended action</h3>
+            <p>{chosen.recommended_action}</p>
+            {f && (
+              <small>
+                {f.source} {f.references.map((s) => safeText(s)).join(" · ")}
+              </small>
+            )}
+          </article>
+        </div>
+      )}
+    </>
+  );
+}
+export function Catalog({ rules }: { rules: Rule[] }) {
+  return (
+    <>
+      <h1>Detection rules</h1>
+      <p>{rules.length} built-in rules. Select a severity to filter.</p>
+      <Review items={rules} />
+    </>
+  );
+}
+function Rows({ rows }: { rows: string[][] }) {
+  const [q, query] = useState(""),
+    [n, more] = useState(100);
+  const filtered = rows.filter((row) =>
+    row.join(" ").toLowerCase().includes(q.toLowerCase()),
+  );
+  return (
+    <>
+      <div className="entry">
+        <Search />
+        <input
+          aria-label="Search rows"
+          value={q}
+          placeholder="Filter results"
+          onChange={(e) => {
+            query(e.target.value);
+            more(100);
+          }}
+        />
+      </div>
+      <div className="panel tableWrap">
+        <table>
+          <tbody>
+            {filtered.slice(0, n).map((row, i) => (
+              <tr key={i}>
+                {row.map((col, j) => (
+                  <td key={j}>{safeText(col)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!filtered.length && (
+          <div className="empty">No entries to display.</div>
+        )}
+        {n < filtered.length && (
+          <button className="outline" onClick={() => more(n + 100)}>
+            Show more
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+const sections = {
+  Findings: ShieldAlert,
+  Dependencies: Package,
+  Inventory: FolderTree,
+  Skipped: AlertTriangle,
+};
+type Section = keyof typeof sections;
+export function Results({
+  target,
+  report,
+  onLookup,
+  canScan,
+}: {
+  target: Target;
+  report: Report;
+  onLookup: (keys: string[]) => void;
+  canScan: boolean;
+}) {
+  const [tab, set] = useState<Section>("Findings"),
+    [keys, pick] = useState<string[]>([]);
+  const c = report.coverage;
+  return (
+    <>
+      <div className="row">
+        <h1 className="grow">{safeText(title(target))}</h1>
+        <strong className={report.status === "partial" ? "warning" : ""}>
+          {report.status === "partial" ? "Partial scan" : "Scan complete"}
+        </strong>
+      </div>
+      <p>
+        {c.files_found} files · {c.directories_found} folders ·{" "}
+        {c.text_files_analyzed} analyzed as text · {bytes(c.bytes_read)} read ·{" "}
+        {c.duration_ms} ms
+      </p>
+      <div className="privacy">
+        <ShieldAlert />
+        {report.warning}
+      </div>
+      {c.stopped_reason && (
+        <div className="notice">
+          Traversal stopped early · {readable(c.stopped_reason)}
+        </div>
+      )}
+      <div className="tabs resultsTabs">
+        {(Object.keys(sections) as Section[]).map((key, i) => {
+          const Icon = sections[key];
+          return (
+            <button
+              key={key}
+              aria-pressed={key === tab}
+              onClick={() => set(key)}
+            >
+              <Icon />
+              {key}{" "}
+              {
+                [
+                  report.findings.length,
+                  report.dependencies.length,
+                  c.files_found,
+                  c.skipped_entries,
+                ][i]
+              }
+            </button>
+          );
+        })}
+      </div>
+      {tab === "Findings" ? (
+        <Review items={report.findings} />
+      ) : tab === "Dependencies" ? (
+        <>
+          {!!report.osv_preview?.length && (
+            <details className="panel block">
+              <summary>
+                <Globe /> Check selected versions with OSV <ChevronRight />
+              </summary>
+              <p>
+                Rescan this target and send only the selected ecosystems, names
+                and exact versions to api.osv.dev. Choose up to 50 public
+                packages. OSV can see your IP address. GitHub targets will be
+                downloaded again.
+              </p>
+              <div className="coordinates">
+                {report.osv_preview.map((k) => (
+                  <label key={k} className="row">
+                    <input
+                      type="checkbox"
+                      disabled={!keys.includes(k) && keys.length >= 50}
+                      checked={keys.includes(k)}
+                      onChange={(e) =>
+                        pick(
+                          e.target.checked
+                            ? [...keys, k]
+                            : keys.filter((v) => v !== k),
+                        )
+                      }
+                    />
+                    {safeText(k)}
+                  </label>
+                ))}
+              </div>
+              <button
+                className="primary"
+                disabled={!canScan || !keys.length}
+                onClick={() => onLookup(keys)}
+              >
+                Rescan and send {keys.length} to OSV
+              </button>
+            </details>
+          )}
+          <Rows
+            key={tab}
+            rows={report.dependencies.map((d) => [
+              d.ecosystem,
+              d.name,
+              d.version || "Unresolved",
+              d.path,
+              readable(d.status),
+              d.osv_key
+                ? report.osv?.results[d.osv_key]?.ids?.join(", ") || ""
+                : "",
+            ])}
+          />
+        </>
+      ) : tab === "Inventory" ? (
+        <Rows
+          key={tab}
+          rows={report.inventory.files.map((f) => [
+            f.path,
+            f.language || "—",
+            bytes(f.size_bytes),
+            f.roles.join(", "),
+          ])}
+        />
+      ) : (
+        <Rows
+          key={tab}
+          rows={report.skipped.map((s) => [s.path, readable(s.reason)])}
+        />
+      )}
+    </>
+  );
+}

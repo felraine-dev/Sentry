@@ -1,0 +1,565 @@
+import { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  ScanLine,
+  History,
+  BookOpen,
+  Settings2,
+  FolderOpen,
+  Github,
+  ChevronRight,
+  ArrowRight,
+  SlidersHorizontal,
+  LockKeyhole,
+  FileCheck2,
+  CircleHelp,
+  ShieldCheck,
+  RefreshCw,
+  Trash2,
+  LoaderCircle,
+  Clock3,
+  X,
+  HardDrive,
+} from "lucide-react";
+import "@fontsource-variable/inter";
+import "./style.css";
+import mark from "../mark.svg";
+import { Hero } from "./Hero";
+import { Results, Catalog } from "./Results";
+import {
+  defaults,
+  safeText,
+  title,
+  valid,
+  type Target,
+  type Settings,
+  type Report,
+  type Summary,
+  type Rule,
+} from "./model";
+import {
+  chooseFolder,
+  getRules,
+  historyList,
+  inspect,
+  clearHistory,
+  type Progress,
+} from "./bridge";
+
+const navigation = {
+  "New scan": ScanLine,
+  "Scan results": FileCheck2,
+  History,
+  "Detection rules": BookOpen,
+  Settings: Settings2,
+  About: CircleHelp,
+};
+type Page = keyof typeof navigation;
+const fields = [
+  ["maxFiles", "File count", 30000],
+  ["fileMB", "File size (MiB)", 8],
+  ["seconds", "Time (seconds)", 300],
+  ["downloadMB", "Download (MiB)", 64],
+] as const;
+function initial(): Settings {
+  try {
+    const saved = JSON.parse(localStorage.getItem("preferences") || "null");
+    if (
+      typeof saved?.history === "boolean" &&
+      fields.every(
+        ([k, , max]) =>
+          Number.isInteger(saved[k]) && saved[k] >= 1 && saved[k] <= max,
+      )
+    )
+      return saved;
+  } catch {}
+  return defaults;
+}
+function Limits({
+  settings,
+  change,
+}: {
+  settings: Settings;
+  change: (s: Settings) => void;
+}) {
+  return (
+    <div className="limits">
+      {fields.map(([key, label, max]) => (
+        <label key={key}>
+          {label}
+          <input
+            type="number"
+            min={1}
+            max={max}
+            value={settings[key] || ""}
+            onChange={(e) =>
+              change({ ...settings, [key]: Number(e.target.value) })
+            }
+          />
+        </label>
+      ))}
+    </div>
+  );
+}
+function Running({ progress, target }: { progress: Progress; target: Target }) {
+  const [seconds, set] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => set((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <section className="panel running">
+      <LoaderCircle className="spin" size={40} />
+      <h1>
+        {(
+          {
+            starting: "Starting scanner",
+            downloading: "Downloading snapshot",
+            validating: "Validating archive",
+            inspecting: "Inspecting files",
+            advisories: "Checking advisories",
+          } as Record<string, string>
+        )[progress.stage] || "Scanning"}
+      </h1>
+      <p>{safeText(title(target))}</p>
+      <p>
+        {progress.files.toLocaleString()} files found · {seconds}s elapsed
+      </p>
+    </section>
+  );
+}
+
+function App() {
+  const [page, setPage] = useState<Page>("New scan"),
+    [target, setTarget] = useState<Target>({ mode: "scan", value: "" });
+  const [settings, setSettings] = useState(initial),
+    [expanded, expand] = useState(false);
+  const [records, setRecords] = useState<Summary[]>([]),
+    [rules, setRules] = useState<Rule[]>([]);
+  const [result, setResult] = useState<{
+    report: Report;
+    target: Target;
+  } | null>(null);
+  const [progress, setProgress] = useState<Progress | null>(null),
+    [error, setError] = useState(""),
+    [confirm, setConfirm] = useState(false);
+  const [ready, setReady] = useState<"Starting" | "Ready" | "Unavailable">(
+    "Starting",
+  );
+  const local = target.mode === "scan";
+  const inRange = fields.every(
+    ([k, , max]) =>
+      Number.isInteger(settings[k]) && settings[k] >= 1 && settings[k] <= max,
+  );
+  function configure(next: Settings) {
+    setSettings(next);
+    if (
+      fields.every(
+        ([k, , max]) =>
+          Number.isInteger(next[k]) && next[k] >= 1 && next[k] <= max,
+      )
+    ) {
+      try {
+        localStorage.setItem("preferences", JSON.stringify(next));
+      } catch {
+        setError("Preferences could not be saved on this device.");
+      }
+    }
+  }
+  function navigate(next: Page) {
+    setPage(next);
+    setConfirm(false);
+    setError("");
+    document.querySelector("main")?.scrollTo(0, 0);
+  }
+  function reload() {
+    historyList()
+      .then(setRecords)
+      .catch(() => setError("Local scan history is unavailable."));
+  }
+  useEffect(() => {
+    getRules()
+      .then((r) => {
+        setRules(r);
+        setReady("Ready");
+      })
+      .catch(() => {
+        setReady("Unavailable");
+        setError(
+          "Scanner unavailable. Keep sentry-engine.exe beside Sentry and reopen the app.",
+        );
+      });
+    reload();
+  }, []);
+  async function start(t: Target, coordinates: string[] = []) {
+    if (progress || !valid(t) || !inRange || ready !== "Ready") return;
+    setTarget(t);
+    setError("");
+    setProgress({ stage: "starting", files: 0 });
+    try {
+      const { report, saved } = await inspect(
+        t,
+        settings,
+        coordinates,
+        setProgress,
+      );
+      setResult({ target: t, report });
+      navigate("Scan results");
+      if (settings.history) {
+        if (saved) reload();
+        else setError("Scan complete. The history summary could not be saved.");
+      }
+    } catch (err) {
+      setError(
+        typeof err === "string"
+          ? safeText(err)
+          : "The scanner could not finish. Check the target and try again.",
+      );
+    } finally {
+      setProgress(null);
+    }
+  }
+  async function browse() {
+    try {
+      const value = await chooseFolder();
+      if (value) setTarget({ mode: "scan", value });
+    } catch {
+      setError("Unable to open the folder picker. Enter the full folder path.");
+    }
+  }
+  const recent = (all: boolean) => (
+    <>
+      <div className="sectionTitle">
+        <h2>{all ? "Scan history" : "Recent scans"}</h2>
+        {!all && records.length > 0 && (
+          <button className="link" onClick={() => navigate("History")}>
+            View all <ArrowRight />
+          </button>
+        )}
+        {all && records.length > 0 && (
+          <button className="outline" onClick={() => setConfirm(true)}>
+            <Trash2 />
+            Clear history
+          </button>
+        )}
+      </div>
+      {confirm && (
+        <div className="row notice">
+          Delete all saved summaries from this device?
+          <button className="outline" onClick={() => setConfirm(false)}>
+            Cancel
+          </button>
+          <button
+            className="outline"
+            onClick={async () => {
+              try {
+                await clearHistory();
+                setRecords([]);
+                setConfirm(false);
+              } catch {
+                setError("Could not clear history.");
+              }
+            }}
+          >
+            Delete all
+          </button>
+        </div>
+      )}
+      <section className="panel history">
+        {records.length === 0 ? (
+          <div className="empty row">
+            <span className="tile">
+              <History />
+            </span>
+            <div className="grow">
+              <strong>
+                {settings.history
+                  ? "No scans recorded yet"
+                  : "Scan history is off"}
+              </strong>
+              <p>
+                {settings.history
+                  ? "Your next scan summary will appear here."
+                  : "Enable local history to keep recent scan summaries on this device."}
+              </p>
+            </div>
+            {!settings.history && (
+              <button className="outline" onClick={() => navigate("Settings")}>
+                Manage history <ChevronRight />
+              </button>
+            )}
+          </div>
+        ) : (
+          records.slice(0, all ? 20 : 3).map((item) => (
+            <div key={item.id} className="row record">
+              {item.mode === "github" ? <Github /> : <FolderOpen />}
+              <div className="grow min-w-0">
+                <strong>{safeText(title(item))}</strong>
+                <p>
+                  {new Date(item.date).toLocaleString()} · {item.status} ·{" "}
+                  {item.files} files · {item.findings} findings
+                </p>
+              </div>
+              <button
+                className="outline"
+                onClick={() => {
+                  setTarget({ mode: item.mode, value: item.value });
+                  navigate("New scan");
+                }}
+              >
+                <RefreshCw />
+                Reuse target
+              </button>
+            </div>
+          ))
+        )}
+      </section>
+    </>
+  );
+  return (
+    <div className="layout">
+      <aside>
+        <div className="brand">
+          <img src={mark} alt="" />
+          Sentry
+        </div>
+        <nav>
+          {(Object.keys(navigation) as Page[]).map((key) => {
+            if (key === "Scan results" && !result) return null;
+            const Icon = navigation[key];
+            return (
+              <button
+                key={key}
+                aria-current={page === key ? "page" : undefined}
+                disabled={!!progress}
+                onClick={() => navigate(key)}
+              >
+                <Icon />
+                {key}
+              </button>
+            );
+          })}
+        </nav>
+        <div className="engine">
+          <div className="row">
+            <i data-ready={ready} />
+            Engine {ready.toLowerCase()}
+          </div>
+          <small>Sentry Desktop · v0.1.0</small>
+        </div>
+      </aside>
+      <main>
+        <div className="topbar">
+          <span>Workspace</span>
+          <ChevronRight />
+          <strong>{progress ? "Scanning" : page}</strong>
+          <div className="grow" />
+          <HardDrive /> Local engine
+        </div>
+        <div className="content">
+          {error && (
+            <div className="row notice" role="alert">
+              <span className="grow">{error}</span>
+              <button aria-label="Dismiss" onClick={() => setError("")}>
+                <X />
+              </button>
+            </div>
+          )}
+          {progress ? (
+            <Running progress={progress} target={target} />
+          ) : page === "New scan" ? (
+            <>
+              <Hero />
+              <section className="panel setup">
+                <h2>New scan</h2>
+                <div className="tabs">
+                  {(["scan", "github"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      aria-pressed={mode === target.mode}
+                      onClick={() => {
+                        if (mode !== target.mode)
+                          setTarget({ mode, value: "" });
+                        setError("");
+                      }}
+                    >
+                      {mode === "scan" ? (
+                        <>
+                          <FolderOpen />
+                          Local folder
+                        </>
+                      ) : (
+                        <>
+                          <Github />
+                          GitHub URL
+                        </>
+                      )}
+                    </button>
+                  ))}
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    start(target);
+                  }}
+                >
+                  <div className="row source">
+                    <div className="entry grow">
+                      {local ? <FolderOpen /> : <Github />}
+                      <input
+                        aria-label={
+                          local ? "Repository folder" : "Public GitHub URL"
+                        }
+                        spellCheck={false}
+                        autoComplete="off"
+                        value={target.value}
+                        onChange={(e) =>
+                          setTarget({ ...target, value: e.target.value })
+                        }
+                        placeholder={
+                          local
+                            ? "Choose a repository folder…"
+                            : "https://github.com/owner/repository"
+                        }
+                      />
+                      {local && (
+                        <button
+                          type="button"
+                          className="outline"
+                          onClick={browse}
+                        >
+                          Browse
+                        </button>
+                      )}
+                    </div>
+                    <button
+                      className="primary"
+                      disabled={!valid(target) || !inRange || ready !== "Ready"}
+                    >
+                      Start scan <ArrowRight />
+                    </button>
+                  </div>
+                  {target.value && !valid(target) && (
+                    <p className="warning">
+                      {local
+                        ? "Enter a full local path, including the drive letter."
+                        : "Use the HTTPS URL of a public GitHub repository."}
+                    </p>
+                  )}
+                  <div className="options">
+                    <button
+                      type="button"
+                      aria-expanded={expanded}
+                      onClick={() => expand(!expanded)}
+                    >
+                      <SlidersHorizontal />
+                      Scan limits
+                      <ChevronRight className={expanded ? "rotate-90" : ""} />
+                    </button>
+                    <span>
+                      <Clock3 />
+                      {settings.seconds}s limit
+                    </span>
+                  </div>
+                  {expanded && (
+                    <Limits settings={settings} change={configure} />
+                  )}
+                </form>
+                <div className="privacy">
+                  <LockKeyhole />
+                  {local
+                    ? "Local analysis only. Repository code stays on your device."
+                    : "GitHub receives the repository name and your IP address. Analysis runs locally."}
+                </div>
+              </section>
+              {recent(false)}
+            </>
+          ) : page === "History" ? (
+            recent(true)
+          ) : page === "Detection rules" ? (
+            <Catalog rules={rules} />
+          ) : page === "Settings" ? (
+            <>
+              <h1>Settings</h1>
+              <section className="panel block">
+                <h2>Scan limits</h2>
+                <p>
+                  Applies to future scans. Large files may be skipped when a
+                  limit is reached.
+                </p>
+                <Limits settings={settings} change={configure} />
+                {!inRange && (
+                  <p className="warning">
+                    Use whole numbers within the allowed ranges shown in each
+                    field.
+                  </p>
+                )}
+                <button
+                  className="outline"
+                  onClick={() =>
+                    configure({ ...defaults, history: settings.history })
+                  }
+                >
+                  Reset limits
+                </button>
+              </section>
+              <section className="panel block">
+                <label className="row">
+                  <input
+                    type="checkbox"
+                    checked={settings.history}
+                    onChange={(e) =>
+                      configure({ ...settings, history: e.target.checked })
+                    }
+                  />
+                  <h2>Save scan history</h2>
+                </label>
+                <p>
+                  Keep the latest 20 targets, dates, statuses and counts in a
+                  local SQLite database. Folder paths and GitHub URLs are stored
+                  in plain text. Evidence and source files are excluded.
+                </p>
+                <p>
+                  Turning this off stops future saves. Clear existing summaries
+                  in History.
+                </p>
+              </section>
+            </>
+          ) : page === "About" ? (
+            <>
+              <Hero />
+              <section className="panel block">
+                <h2>
+                  <ShieldCheck /> About Sentry
+                </h2>
+                <p>
+                  Sentry is a static repository inspector. It reads files
+                  without executing repository code or installing packages.
+                </p>
+                <p>
+                  Findings are signals for review. Check the evidence, severity
+                  and confidence before deciding what to run. A scan cannot
+                  establish safety.
+                </p>
+                <p>
+                  GitHub scans download a public default branch snapshot.
+                  Advisory checks are optional and send only the package
+                  coordinates you select to OSV.
+                </p>
+              </section>
+            </>
+          ) : (
+            result && (
+              <Results
+                {...result}
+                onLookup={(keys) => start(result.target, keys)}
+                canScan={inRange}
+              />
+            )
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);
