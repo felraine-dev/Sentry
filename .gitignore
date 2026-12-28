@@ -15,3 +15,7 @@ reports/
 
 # Local development notes
 /docs/
+
+/desktop/node_modules/
+/desktop/src-tauri/target/
+/desktop/src-tauri/binaries/
