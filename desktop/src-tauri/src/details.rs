@@ -195,6 +195,58 @@ mod tests {
         assert_eq!(store.page("F", 0, "DEMO198").unwrap().len(), 1);
         assert_eq!(store.page("S", 0, "").unwrap().len(), 1);
         assert!(store.page("unknown", 0, "").is_err());
+        let summary = json!({"status":"partial","warning":"Check coverage","findings":[],
+            "coverage":{"files_found":201,"skipped_entries":1},"inventory":{"files":[],"languages":{}},"skipped":[]});
+        let mut bytes = Vec::new();
+        crate::report::write_report(
+            &mut bytes,
+            &summary,
+            crate::report::Format::Json,
+            Some(&store),
+        )
+        .unwrap();
+        let complete: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            complete["inventory"]["files"].as_array().unwrap().len(),
+            201
+        );
+        assert_eq!(complete["skipped"][0]["reason"], "binary");
+        bytes.clear();
+        crate::report::write_report(
+            &mut bytes,
+            &summary,
+            crate::report::Format::Text,
+            Some(&store),
+        )
+        .unwrap();
+        assert!(String::from_utf8(bytes).unwrap().contains("x  |  binary"));
+    }
+
+    #[test]
+    #[ignore = "large offline desktop storage and export check"]
+    fn export_over_32_mib() {
+        use std::io::{BufWriter, Write};
+        let mut store = Details::new().unwrap();
+        let pad = "a".repeat(160) + "/" + &"b".repeat(160);
+        for n in 0..100_000 {
+            let body = json!({"path":format!("{pad}/{n}.txt"), "size_bytes":4, "roles":[]});
+            store.insert("F", body.to_string().as_bytes()).unwrap();
+        }
+        let summary = json!({"status":"complete","warning":"Check coverage","findings":[],
+            "coverage":{"files_found":100000,"skipped_entries":0},"inventory":{"files":[]},"skipped":[]});
+        store.finish(&summary).unwrap();
+        assert_eq!(store.page("F", 99900, "").unwrap().len(), 100);
+        assert_eq!(store.page("F", 0, "/99999.txt").unwrap().len(), 1);
+        let mut out = BufWriter::new(tempfile::tempfile().unwrap());
+        crate::report::write_report(
+            &mut out,
+            &summary,
+            crate::report::Format::Json,
+            Some(&store),
+        )
+        .unwrap();
+        out.flush().unwrap();
+        assert!(out.get_ref().metadata().unwrap().len() > SUMMARY_LIMIT);
     }
 
     #[test]

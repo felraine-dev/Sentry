@@ -1,3 +1,4 @@
+use crate::details::{receive, Details};
 use crate::job::Job;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -106,6 +107,7 @@ impl Request {
             "--format".into(),
             "json".into(),
             "--progress".into(),
+            "--desktop-rows".into(),
             "--max-files".into(),
             self.max_files.to_string(),
             // Keep the default entry cap. Reserve room for directories when
@@ -175,8 +177,13 @@ fn executable(name: &str) -> Result<Command, Failure> {
     Ok(command)
 }
 
-fn scan(id: u32, request: &Request, progress: Channel<Progress>) -> Result<Value, Failure> {
+fn scan(
+    id: u32,
+    request: &Request,
+    progress: Channel<Progress>,
+) -> Result<(Value, Details), Failure> {
     request.args()?;
+    let mut details = Details::new()?;
     let temp = tempfile::Builder::new()
         .prefix("sentry-scan-")
         .tempdir()
@@ -224,7 +231,13 @@ fn scan(id: u32, request: &Request, progress: Channel<Progress>) -> Result<Value
             Duration::from_secs(request.download_seconds.into()),
         )
     });
-    let result = collect(child, &request.mode, Some(progress), watchdog);
+    let result = collect(
+        child,
+        &request.mode,
+        Some(progress),
+        watchdog,
+        Some(&mut details),
+    );
     // Finalize under the same lock as Cancel. A late request cannot cancel
     // a completed scan, suppress a later scan or race the history insert.
     let finished = SCAN.lock().map_err(|_| ENGINE)?.take().ok_or(ENGINE)?;
@@ -245,7 +258,9 @@ fn scan(id: u32, request: &Request, progress: Channel<Progress>) -> Result<Value
     if !sent {
         return Err(ENGINE);
     }
-    result
+    let report = result?;
+    details.finish(&report)?;
+    Ok((report, details))
 }
 
 // A blocked Windows DNS or TLS call can outlive Python's cooperative
@@ -323,6 +338,7 @@ fn collect(
     mode: &str,
     progress: Option<Channel<Progress>>,
     watchdog: Option<(Arc<Job>, Duration)>,
+    details: Option<&mut Details>,
 ) -> Result<Value, Failure> {
     let (pulse, receiver) = mpsc::channel();
     let monitor = watchdog.map(|(job, budget)| {
@@ -343,14 +359,7 @@ fn collect(
             }
         }
     });
-    const LIMIT: u64 = 32 * 1024 * 1024;
-    let mut data = Vec::new();
-    let read = child
-        .stdout
-        .take()
-        .unwrap()
-        .take(LIMIT + 1)
-        .read_to_end(&mut data);
+    let output = receive(child.stdout.take().unwrap(), details);
     let status = child.wait().map_err(|_| ENGINE)?;
     let _ = events.join();
     if let Some(handle) = monitor {
@@ -358,10 +367,7 @@ fn collect(
             return Err(reason);
         }
     }
-    if read.is_err() || data.len() as u64 > LIMIT {
-        return Err(BAD_REPORT);
-    }
-    let output: Value = serde_json::from_slice(&data).map_err(|_| BAD_REPORT)?;
+    let output = output?;
     match (status.code(), output["status"].as_str()) {
         (Some(0), None) if output.is_array() && mode == "rules" => Ok(output),
         (Some(0), Some("complete")) | (Some(1), Some("partial"))
@@ -390,7 +396,7 @@ pub async fn rules() -> Result<Value, Failure> {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|_| ENGINE)?;
-        collect(child, "rules", None, None)
+        collect(child, "rules", None, None, None)
     })
     .await
     .map_err(|_| ENGINE)?
@@ -411,10 +417,11 @@ pub async fn inspect(
 ) -> Result<ScanReply, Failure> {
     use tauri::Manager;
     tauri::async_runtime::spawn_blocking(move || {
-        let report = Arc::new(scan(id, &request, progress)?);
+        let (summary, details) = scan(id, &request, progress)?;
+        let report = Arc::new(summary);
         let root = (request.mode == "scan").then(|| request.value.clone().into());
         app.state::<crate::export::Reports>()
-            .remember(id, root, report.clone())?;
+            .remember(id, root, report.clone(), Some(details))?;
         let saved = request.history && crate::history::save(&app, &request, &report);
         Ok(ScanReply { report, saved })
     })
@@ -622,7 +629,7 @@ mod tests {
         job.attach(&child).unwrap();
         child.stdin.take().unwrap().write_all(&[1]).unwrap();
         let guard = Some((job.clone(), Duration::from_millis(100)));
-        assert_eq!(collect(child, "github", None, guard), Err(TIMED_OUT));
+        assert_eq!(collect(child, "github", None, guard, None), Err(TIMED_OUT));
         assert_eq!(job.active().unwrap(), 0);
     }
 

@@ -1,4 +1,5 @@
 //! Export only the engine's completed report. No source reads, network or target path.
+use crate::details::Details;
 use serde::Deserialize;
 use serde_json::Value;
 use std::io::{self, Write};
@@ -56,7 +57,49 @@ fn rows(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
-pub fn write_report(out: &mut impl Write, report: &Value, format: Format) -> io::Result<()> {
+fn json_rows(out: &mut impl Write, details: &Details, kind: &str) -> io::Result<()> {
+    let mut comma = false;
+    out.write_all(b"[")?;
+    details.visit(kind, |body| {
+        if comma {
+            out.write_all(b",")?;
+        }
+        comma = true;
+        escape(body, out)
+    })?;
+    out.write_all(b"]")
+}
+
+fn json_object(
+    out: &mut impl Write,
+    object: &Value,
+    details: &Details,
+    inventory: bool,
+) -> io::Result<()> {
+    let fields = object.as_object().ok_or(io::ErrorKind::InvalidData)?;
+    out.write_all(b"{")?;
+    for (n, (key, value)) in fields.iter().enumerate() {
+        if n > 0 {
+            out.write_all(b",")?;
+        }
+        escape(&serde_json::to_string(key)?, out)?;
+        out.write_all(b":")?;
+        match (inventory, key.as_str()) {
+            (false, "inventory") => json_object(out, value, details, true)?,
+            (false, "skipped") => json_rows(out, details, "S")?,
+            (true, "files") => json_rows(out, details, "F")?,
+            _ => escape(&serde_json::to_string(value)?, out)?,
+        }
+    }
+    out.write_all(b"}")
+}
+
+pub fn write_report(
+    out: &mut impl Write,
+    report: &Value,
+    format: Format,
+    details: Option<&Details>,
+) -> io::Result<()> {
     if !matches!(report["status"].as_str(), Some("complete" | "partial"))
         || report["warning"].as_str().is_none_or(str::is_empty)
         || !report["findings"].is_array()
@@ -71,14 +114,18 @@ pub fn write_report(out: &mut impl Write, report: &Value, format: Format) -> io:
         Format::Json => {
             // Compact JSON has no literal structural whitespace controls.
             // Preserve the schema, including future fields and OSV metadata.
-            escape(&serde_json::to_string(report)?, out)?;
+            if let Some(details) = details {
+                json_object(out, report, details, false)?;
+            } else {
+                escape(&serde_json::to_string(report)?, out)?;
+            }
             writeln!(out)
         }
-        Format::Text => write_text(out, report),
+        Format::Text => write_text(out, report, details),
     }
 }
 
-fn write_text(out: &mut impl Write, report: &Value) -> io::Result<()> {
+fn write_text(out: &mut impl Write, report: &Value, details: Option<&Details>) -> io::Result<()> {
     let coverage = &report["coverage"];
     let findings = rows(&report["findings"]);
     let dependencies = rows(&report["dependencies"]);
@@ -90,6 +137,17 @@ fn write_text(out: &mut impl Write, report: &Value) -> io::Result<()> {
         field(&report["status"]).to_uppercase()
     )?;
     writeln!(out, "Schema        {}", field(&report["schema_version"]))?;
+    if let Some(profile) = report.get("profile") {
+        writeln!(out, "Profile       {}", field(profile))?;
+        writeln!(
+            out,
+            "File budget   {}",
+            field(&report["limits"]["max_files"])
+        )?;
+    }
+    if coverage["exclude_generated"] == true {
+        writeln!(out, "Generated and dependency folder exclusions enabled.")?;
+    }
     if let Some(source) = report.get("source") {
         writeln!(out, "GitHub        {}", field(&source["repository"]))?;
         writeln!(out, "SHA-256       {}", field(&source["archive_sha256"]))?;
@@ -217,7 +275,22 @@ fn write_text(out: &mut impl Write, report: &Value) -> io::Result<()> {
     } else {
         writeln!(out, "No advisory lookups performed.")?;
     }
-    writeln!(out, "\nSKIPPED ENTRIES  ({})", skipped.len())?;
+    writeln!(
+        out,
+        "\nSKIPPED ENTRIES  ({})",
+        field(&coverage["skipped_entries"])
+    )?;
+    if let Some(details) = details {
+        return details.visit("S", |body| {
+            let entry: Value = serde_json::from_str(body)?;
+            writeln!(
+                out,
+                "{}  |  {}",
+                field(&entry["path"]),
+                field(&entry["reason"])
+            )
+        });
+    }
     for entry in skipped {
         writeln!(
             out,
@@ -252,7 +325,7 @@ mod tests {
     }
     fn render(report: &Value, format: Format) -> String {
         let mut bytes = Vec::new();
-        write_report(&mut bytes, report, format).unwrap();
+        write_report(&mut bytes, report, format, None).unwrap();
         String::from_utf8(bytes).unwrap()
     }
 
@@ -317,9 +390,9 @@ mod tests {
     fn refuse_failure_or_missing_warning() {
         let mut report = sample();
         report["status"] = json!("error");
-        assert!(write_report(&mut Vec::new(), &report, Format::Json).is_err());
+        assert!(write_report(&mut Vec::new(), &report, Format::Json, None).is_err());
         report["status"] = json!("complete");
         report["warning"] = Value::Null;
-        assert!(write_report(&mut Vec::new(), &report, Format::Text).is_err());
+        assert!(write_report(&mut Vec::new(), &report, Format::Text, None).is_err());
     }
 }

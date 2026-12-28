@@ -29,6 +29,7 @@ fn main() {
             engine::inspect,
             engine::cancel_scan,
             export::export_report,
+            export::report_page,
             history::history,
             history::clear_history
         ])

@@ -1,5 +1,6 @@
 //! The UI chooses a scan ID and format only. Both the snapshot and the
 //! destination originate on the native side of the desktop boundary.
+use crate::details::Details;
 use crate::report::{invisible, write_report, Format};
 use serde_json::Value;
 use std::{
@@ -26,6 +27,7 @@ struct Snapshot {
     id: u32,
     root: Option<PathBuf>,
     report: Arc<Value>,
+    details: Option<Arc<Mutex<Details>>>,
 }
 
 #[derive(Default)]
@@ -37,8 +39,14 @@ impl Reports {
         id: u32,
         root: Option<PathBuf>,
         report: Arc<Value>,
+        details: Option<Details>,
     ) -> Result<(), Failure> {
-        *self.0.lock().map_err(|_| UNAVAILABLE)? = Some(Snapshot { id, root, report });
+        *self.0.lock().map_err(|_| UNAVAILABLE)? = Some(Snapshot {
+            id,
+            root,
+            report,
+            details: details.map(|d| Arc::new(Mutex::new(d))),
+        });
         Ok(())
     }
 
@@ -129,7 +137,13 @@ fn save(snapshot: &Snapshot, path: &Path, format: Format) -> Result<(), Failure>
     let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|_| WRITE_FAILED)?;
     {
         let mut out = BufWriter::new(temp.as_file_mut());
-        write_report(&mut out, &snapshot.report, format)
+        let details = snapshot
+            .details
+            .as_ref()
+            .map(|d| d.lock())
+            .transpose()
+            .map_err(|_| UNAVAILABLE)?;
+        write_report(&mut out, &snapshot.report, format, details.as_deref())
             .and_then(|_| out.flush())
             .map_err(|_| WRITE_FAILED)?;
     }
@@ -143,6 +157,25 @@ fn save(snapshot: &Snapshot, path: &Path, format: Format) -> Result<(), Failure>
             _ => WRITE_FAILED,
         })?;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn report_page(
+    reports: tauri::State<'_, Reports>,
+    id: u32,
+    kind: String,
+    start: usize,
+    query: String,
+) -> Result<Vec<Value>, Failure> {
+    let details = reports.get(id)?.details.ok_or(UNAVAILABLE)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        details
+            .lock()
+            .map_err(|_| UNAVAILABLE)?
+            .page(&kind, start, &query)
+    })
+    .await
+    .map_err(|_| UNAVAILABLE)?
 }
 
 #[tauri::command]
@@ -194,9 +227,9 @@ mod tests {
         let reports = Reports::default();
         assert!(reports.get(1).is_err());
         let first = example();
-        reports.remember(1, None, first.clone()).unwrap();
+        reports.remember(1, None, first.clone(), None).unwrap();
         assert!(Arc::ptr_eq(&first, &reports.get(1).unwrap().report));
-        reports.remember(2, None, example()).unwrap();
+        reports.remember(2, None, example(), None).unwrap();
         assert!(reports.get(1).is_err());
         assert!(reports.get(2).is_ok());
     }
@@ -209,6 +242,7 @@ mod tests {
         let s = Snapshot {
             id: 1,
             root: Some(repo.clone()),
+            details: None,
             report: example(),
         };
         for target in [repo.join("a.json"), repo.join("child/b.json")] {
@@ -234,6 +268,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let s = Snapshot {
             id: 2,
+            details: None,
             root: None,
             report: Arc::new(json!({"status":"error"})),
         };
