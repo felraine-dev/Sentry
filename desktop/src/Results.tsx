@@ -19,6 +19,7 @@ import {
   safeText,
   readable,
   bytes,
+  count,
 } from "./model";
 
 function Review({ items }: { items: Rule[] }) {
@@ -205,9 +206,9 @@ export function Results({
         </strong>
       </div>
       <p>
-        {c.files_found} files · {c.directories_found} folders ·{" "}
-        {c.text_files_analyzed} analyzed as text · {bytes(c.bytes_read)} read ·{" "}
-        {c.duration_ms} ms
+        {count(c.files_found, "file")} · {count(c.directories_found, "folder")}{" "}
+        · {c.text_files_analyzed} analyzed as text · {bytes(c.bytes_read)} read
+        · {c.duration_ms} ms
       </p>
       <div className="privacy">
         <ShieldAlert />
@@ -217,6 +218,13 @@ export function Results({
         <div className="notice">
           Traversal stopped early · {readable(c.stopped_reason)}
         </div>
+      )}
+      {report.source && (
+        <details className="snapshot">
+          <summary>GitHub snapshot details</summary>
+          <p>Default branch · {safeText(report.source.repository)}</p>
+          <code>SHA-256 {safeText(report.source.archive_sha256)}</code>
+        </details>
       )}
       <div className="tabs resultsTabs">
         {(Object.keys(sections) as Section[]).map((key, i) => {

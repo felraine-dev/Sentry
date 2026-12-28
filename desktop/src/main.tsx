@@ -28,6 +28,7 @@ import { Hero } from "./Hero";
 import { Results, Catalog } from "./Results";
 import {
   defaults,
+  count,
   safeText,
   title,
   valid,
@@ -96,6 +97,7 @@ function Limits({
               change({ ...settings, [key]: Number(e.target.value) })
             }
           />
+          <small>1–{max.toLocaleString()}</small>
         </label>
       ))}
     </div>
@@ -123,7 +125,7 @@ function Running({ progress, target }: { progress: Progress; target: Target }) {
       </h1>
       <p>{safeText(title(target))}</p>
       <p>
-        {progress.files.toLocaleString()} files found · {seconds}s elapsed
+        {count(progress.files, "file")} found · {seconds}s elapsed
       </p>
     </section>
   );
@@ -297,7 +299,8 @@ function App() {
                 <strong>{safeText(title(item))}</strong>
                 <p>
                   {new Date(item.date).toLocaleString()} · {item.status} ·{" "}
-                  {item.files} files · {item.findings} findings
+                  {count(item.files, "file")} ·{" "}
+                  {count(item.findings, "finding")}
                 </p>
               </div>
               <button
@@ -463,6 +466,12 @@ function App() {
                   </div>
                   {expanded && (
                     <Limits settings={settings} change={configure} />
+                  )}
+                  {!inRange && (
+                    <p className="warning">
+                      Check the scan limits. Each value must be a whole number
+                      within its range.
+                    </p>
                   )}
                 </form>
                 <div className="privacy">

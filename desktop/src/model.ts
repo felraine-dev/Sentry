@@ -130,6 +130,9 @@ export const safeText = (value: string) =>
     (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
   );
 export const readable = (s: string) => s.replaceAll("_", " ");
+export function count(n: number, label: string) {
+  return n.toLocaleString() + " " + label + (n === 1 ? "" : "s");
+}
 export function bytes(n: number) {
   if (n < 1024) return n + " B";
   return n < 1048576

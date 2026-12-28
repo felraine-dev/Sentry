@@ -1,4 +1,18 @@
 @import "tailwindcss";
+.snapshot {
+  margin: 12px 0;
+  color: var(--muted);
+  font-size: 13px;
+  user-select: text;
+}
+.snapshot summary {
+  display: list-item;
+}
+.limits small {
+  display: block;
+  margin-top: 6px;
+  font-size: 11px;
+}
 :root {
   --bg: #0b1220;
   --surface: #14243d;
