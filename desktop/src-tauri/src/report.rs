@@ -93,6 +93,14 @@ fn write_text(out: &mut impl Write, report: &Value) -> io::Result<()> {
     if let Some(source) = report.get("source") {
         writeln!(out, "GitHub        {}", field(&source["repository"]))?;
         writeln!(out, "SHA-256       {}", field(&source["archive_sha256"]))?;
+        if let Some(ms) = source.get("download_ms") {
+            writeln!(
+                out,
+                "Download      {} bytes in {} ms",
+                field(&source["download_bytes"]),
+                field(ms)
+            )?;
+        }
     }
     writeln!(out, "\n{}", field(&report["warning"]))?;
     writeln!(out, "\nCOVERAGE")?;
@@ -106,12 +114,20 @@ fn write_text(out: &mut impl Write, report: &Value) -> io::Result<()> {
     ] {
         writeln!(out, "{label:<21}{}", field(&coverage[key]))?;
     }
+    if let Some(total) = coverage.get("snapshot_files") {
+        writeln!(out, "Snapshot files       {}", field(total))?;
+    }
     if !coverage["stopped_reason"].is_null() {
         writeln!(
             out,
-            "Stopped early        {}. Remaining coverage is unknown.",
+            "Stopped early        {}. Remaining files were not inspected.",
             field(&coverage["stopped_reason"])
         )?;
+        if coverage["stopped_reason"] == "file_limit" {
+            if let Some(max) = report["limits"].get("max_files") {
+                writeln!(out, "File count limit     {}", field(max))?;
+            }
+        }
     }
     writeln!(out, "\nFINDINGS  ({})", findings.len())?;
     if findings.is_empty() {
@@ -282,6 +298,19 @@ mod tests {
         assert!(output.contains("No findings recorded"));
         assert!(output.contains("No advisory lookups performed"));
         assert!(output.contains("cannot establish repository safety"));
+    }
+
+    #[test]
+    fn text_has_snapshot_totals_and_active_limit() {
+        let mut report = sample();
+        report["coverage"]["snapshot_files"] = json!(12);
+        report["limits"] = json!({"max_files":2});
+        report["source"]["download_bytes"] = json!(512);
+        report["source"]["download_ms"] = json!(1800);
+        let output = render(&report, Format::Text);
+        assert!(output.contains("Snapshot files       12"));
+        assert!(output.contains("File count limit     2"));
+        assert!(output.contains("512 bytes in 1800 ms"));
     }
 
     #[test]

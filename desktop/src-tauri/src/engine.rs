@@ -91,7 +91,7 @@ impl Request {
         if !(matches!(self.mode.as_str(), "scan") && local || self.mode == "github" && github)
             || input.len() > 8192
             || input.chars().any(|c| c.is_control() || c == '"')
-            || !(1..=30000).contains(&self.max_files)
+            || !(1..=50_000).contains(&self.max_files)
             || !(1..=300).contains(&self.seconds)
             || !(1..=300).contains(&self.download_seconds)
             || !(1..=8).contains(&self.file_mb)
@@ -108,6 +108,10 @@ impl Request {
             "--progress".into(),
             "--max-files".into(),
             self.max_files.to_string(),
+            // Keep the default entry cap. Reserve room for directories when
+            // users explicitly choose a higher file count, up to 60,000.
+            "--max-entries".into(),
+            (self.max_files + 10_000).max(30_000).to_string(),
             "--max-seconds".into(),
             self.seconds.to_string(),
             "--max-file-bytes".into(),
@@ -302,8 +306,11 @@ fn github_error(reason: Option<&str>) -> Failure {
         Some("download_size_limit") => "The snapshot exceeds the download limit. Increase Download (MiB) up to 64 or scan a local folder.",
         Some("file_size_limit") => "A file exceeds the archive file size limit. Increase File size (MiB) up to 8 or scan a local folder.",
         Some("file_limit") => "The archive exceeds the file limit. Increase File count under Scan limits or scan smaller local folders.",
-        Some("entry_limit" | "archive_index_limit" | "extracted_size_limit" | "depth_limit") =>
-            "The archive exceeds the folder, index or expanded size limits. Scan smaller local folders.",
+        Some("entry_limit") => "The snapshot has too many files and folders. Increasing File count above 20,000 allows up to 60,000 entries. For larger projects, scan smaller local folders.",
+        Some("archive_index_limit") => "The ZIP index exceeds 8 MiB. Scan smaller local folders.",
+        Some("extracted_size_limit") => "The snapshot exceeds the 64 MiB expanded size limit. Scan smaller local folders.",
+        Some("depth_limit") => "The snapshot exceeds 32 nested folders. Scan a smaller local folder.",
+        Some("compression_ratio_limit") => "The snapshot exceeds the compression ratio limit. Sentry rejected it before analysis.",
         Some("untrusted_github_redirect" | "non_public_destination" | "untrusted_github_host") =>
             "Sentry blocked an unexpected GitHub destination. Check the canonical repository URL and network.",
         Some("archive_special_file") => "The snapshot contains a link or special file. Sentry rejected the archive before analysis.",
@@ -514,6 +521,30 @@ mod tests {
         .is_err());
         assert!(Request {
             coordinates: vec!["npm:example@1.0.0".into(); 51],
+            ..example()
+        }
+        .args()
+        .is_err());
+    }
+
+    #[test]
+    fn file_budget_reserves_room_for_directories() {
+        for (files, entries) in [
+            (1, "30000"),
+            (20000, "30000"),
+            (30000, "40000"),
+            (50000, "60000"),
+        ] {
+            let args = Request {
+                max_files: files,
+                ..example()
+            }
+            .args()
+            .unwrap();
+            assert!(args.windows(2).any(|w| w == ["--max-entries", entries]));
+        }
+        assert!(Request {
+            max_files: 50001,
             ..example()
         }
         .args()
