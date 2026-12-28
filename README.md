@@ -164,9 +164,11 @@ Use the trusted checkout and virtual environment prepared above. The following c
 
 The [Tauri v2 sidecar convention](https://v2.tauri.app/develop/sidecar/) uses a target-specific build filename. The harness copies just this file as sentry-engine.exe into a temporary directory, restricts PATH, checks all parser grammars, compares JSON excluding elapsed time, and tests exit codes 0, 1 and 2. PyInstaller unpacks its trusted runtime temporarily. The internal parser child launches the same executable with one fixed worker switch and exchanges data via pipes.
 
-## Windows desktop preview
+## Windows desktop · Phase 3
 
-Extract the complete portable ZIP into a trusted, writable location separate from the repositories being inspected. Open Sentry.exe as a normal user. Keep the engine and any loader DLL beside it. The desktop needs the Microsoft Edge WebView2 runtime. The preview is unsigned.
+Use **Sentry-Setup-x64.exe** for a per-user Windows installation. The desktop needs the Microsoft Edge WebView2 runtime. The installer can contact Microsoft if that runtime is missing. This private build is unsigned.
+
+For portable use, extract the **entire** Sentry-windows-x64.zip into a trusted location separate from the repositories being inspected. Open Sentry.exe as a normal user. Keep the engine and any loader DLL beside it. Moving Sentry.exe alone will break scanning.
 
 Choose **Local folder** or enter a public repository under **GitHub URL**. Adjust the limits before starting. A partial scan means coverage or analysis was incomplete. Check the Skipped tab and any stop reason. The Dependencies tab offers an optional rescan for selected exact package versions. This contacts OSV and downloads the default branch again for GitHub scans. The snapshot may have changed.
 
@@ -178,10 +180,10 @@ Use PowerShell 7.4+, Node.js 24, Rust stable for Windows x64 and a matching nati
 
 ~~~powershell
 npm --prefix desktop ci
-.\tools\build_desktop.ps1
+.\tools\build_desktop.ps1 -Installer
 ~~~
 
-The script runs frontend and native tests, builds the embedded Tauri interface, verifies the copied engine hash and writes `dist\Sentry-windows-x64.zip`. There is no separate web server. On a GNU toolchain, use a resource compiler that handles spaces in paths and a linker that preserves Tauri's Common Controls v6 manifest. The sidecar is an independent process. The target suffix is used for Tauri packaging.
+The script runs frontend and native tests, builds the embedded Tauri interface, verifies the copied engine hash and writes `dist\Sentry-windows-x64.zip`. With `-Installer` it also uses Tauri's NSIS bundler to produce `dist\Sentry-Setup-x64.exe`. The first installer build may download the packaging tools. There is no separate web server. On a GNU toolchain, use a resource compiler that handles spaces in paths and a linker that preserves Tauri's Common Controls v6 manifest. The sidecar is an independent process. The target suffix is used for Tauri packaging.
 
 The native bridge accepts a folder selection, rule listing, bounded scan requests, cancellation by scan ID and local history actions. It exposes no shell command or general file access to the interface. A report over 32 MiB is rejected. Scan time limits remain cooperative. Installer signing, third-party notices for public redistribution and validation on clean Windows 10 and 11 machines remain open.
 
@@ -194,3 +196,7 @@ Wait for confirmation before closing the window. Unexpected desktop termination 
 ### Desktop integration tests
 
 From an interactive Windows session, run `.\tools\test_desktop.ps1` after building the portable ZIP. This offline test extracts a fresh copy, drives the native controls, cancels an inspection while a syntax worker is running, verifies cleanup and rescans synthetic fixtures. It needs Windows accessibility support and a usable WebView2 runtime.
+
+Run `.\tools\test_desktop.ps1 -Installer` with 7-Zip on PATH or provide the absolute path to 7z.exe using `-SevenZip`. It checks the extracted files against the release build and runs the same desktop scenarios. This test leaves installed applications and shortcuts alone. Test installation, upgrade and uninstallation on clean Windows machines before distribution.
+
+If a large scan stops at the time limit, open **Scan limits**, increase **Time (seconds)** and rescan. Files beyond the stop point have unknown coverage.
