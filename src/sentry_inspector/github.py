@@ -160,7 +160,8 @@ def download(repo, stream, limits, deadline, transfer=None):
         return copy_zip(response, stream, limits.max_download_bytes, deadline, transfer)
 
 
-def scan_github(url, limits=Limits(), *, progress=None, transfer=None, download_seconds=None):
+def scan_github(url, limits=Limits(), *, progress=None, transfer=None, download_seconds=None,
+                sink=None, exclude_generated=False):
     """Without an explicit download budget the CLI keeps its shared deadline."""
     repo = repository(url)
     if download_seconds is not None and (
@@ -181,7 +182,7 @@ def scan_github(url, limits=Limits(), *, progress=None, transfer=None, download_
                 if progress:
                     progress("validating", 0)
                 result = scan_snapshot(stream, limits, start=downloaded if download_seconds else start,
-                                       progress=progress)
+                                       progress=progress, sink=sink, exclude_generated=exclude_generated)
     except TimeoutError:
         raise Rejected("download_timeout") from None
     except socket.gaierror:

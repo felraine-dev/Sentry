@@ -1,5 +1,6 @@
 """Console adapter. Never print raw target text or exception messages."""
 import argparse
+from contextlib import ExitStack
 from dataclasses import asdict
 import json
 import sys
@@ -8,6 +9,7 @@ from .advisories import check_advisories, preview
 from .filesystem import Rejected
 from .github import scan_github
 from .rules import RULES
+from .rows import Rows, RowError
 from .scanner import DOWNLOAD_SECONDS, PROFILES, Limits, SCHEMA_VERSION, scan
 
 
@@ -65,6 +67,9 @@ def print_report(report):
 
 
 def scan_options(inspect):
+    inspect.add_argument("--desktop-rows", action="store_true", help=argparse.SUPPRESS)
+    inspect.add_argument("--exclude-generated", action="store_true",
+                         help="skip common build and dependency directories and report exclusions")
     inspect.add_argument("--profile", choices=PROFILES, help="preset limits, overridden by explicit flags")
     inspect.add_argument("--progress", action="store_true", help="write JSON progress events to stderr")
     inspect.add_argument("--format", choices=("text", "json"), default="text")
@@ -102,6 +107,11 @@ def main(argv=None):
         for rule in RULES:
             print(rule.rule_id, rule.severity, rule.title)
         return 0
+    with ExitStack() as stack:
+        return inspect_target(args, stack)
+
+
+def inspect_target(args, stack):
     def event(stage, files=0, **transfer):
         print(quoted(dict(stage=stage, files=files, **transfer)), file=sys.stderr, flush=True)
 
@@ -110,14 +120,15 @@ def main(argv=None):
         options = asdict(PROFILES[args.profile or "standard"])
         options.update({key: getattr(args, key) for key in options if getattr(args, key) is not None})
         limits = Limits(**options)
+        rows = Rows(stack, args.desktop_rows)
+        kwargs = dict(progress=progress, sink=rows.append, exclude_generated=args.exclude_generated)
         if args.action == "github":
             seconds = args.max_download_seconds
             if seconds is None and args.profile:
                 seconds = DOWNLOAD_SECONDS[args.profile]
-            report = scan_github(args.url, limits, progress=progress, transfer=progress,
-                                 download_seconds=seconds)
+            report = scan_github(args.url, limits, transfer=progress, download_seconds=seconds, **kwargs)
         else:
-            report = scan(args.path, limits, progress=progress)
+            report = scan(args.path, limits, **kwargs)
         if args.profile:
             report["profile"] = args.profile
         if args.osv_preview:
@@ -126,13 +137,18 @@ def main(argv=None):
             if progress:
                 progress("advisories", report["coverage"]["files_found"])
             check_advisories(report, args.osv)
-    except (OSError, ValueError, OverflowError) as exc:
+    except (OSError, ValueError, OverflowError, RowError) as exc:
         reason = str(exc) if isinstance(exc, Rejected) else "invalid_limits_or_inaccessible_root"
+        if isinstance(exc, RowError):
+            reason = "report_storage_error"
         error = dict(schema_version=SCHEMA_VERSION, status="error", error=reason)
         print(quoted(error) if args.format == "json" else f"Sentry: {reason}")
         return 2
-    if args.format == "json":
+    if args.desktop_rows:
         print(quoted(report))
+    elif args.format == "json":
+        rows.write_json(report)
     else:
+        report["skipped"] = (json.loads(line) for line in rows.lines("S"))
         print_report(report)
     return 1 if report["status"] == "partial" else 0
