@@ -1,6 +1,10 @@
 #Requires -Version 7.4
 # Offline acceptance test of the trusted Sentry build. Requires an interactive
 # Windows desktop. No user-selected repository or network request is involved.
+param(
+    [switch]$Installer,
+    [string]$SevenZip = '7z.exe'
+)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $root = Split-Path -Parent $PSScriptRoot
@@ -44,6 +48,11 @@ function Invoke-SentryButton([string]$Name) {
     $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
+function Select-SentryTab([string]$Name) {
+    $button = Wait-SentryControl $Name 'Button'
+    $button.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+}
+
 function Start-FixtureScan([string]$Path) {
     $inputBox = Wait-SentryControl 'Repository folder' 'Edit'
     $inputBox.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
@@ -61,15 +70,49 @@ function Assert-FixtureCleanup {
     if (Get-ChildItem -LiteralPath $temp -Filter 'sentry-scan-*') { throw 'Scan directory left behind' }
 }
 
+function Get-ExpectedPayloadHash([string]$Path) {
+    if ((Split-Path -Leaf $Path) -ne 'Sentry.exe') {
+        return (Get-FileHash -LiteralPath $Path).Hash
+    }
+    # Tauri stamps the NSIS bundle type during packaging and restores the
+    # original executable afterwards. Reproduce only that exact change in
+    # memory so the hash still verifies every byte of the extracted file.
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    $marker = '__TAURI_BUNDLE_TYPE_VAR_UNK'
+    $view = [Text.Encoding]::Latin1.GetString($bytes)
+    $offset = $view.IndexOf($marker, [StringComparison]::Ordinal)
+    if ($offset -lt 0 -or $offset -ne $view.LastIndexOf($marker, [StringComparison]::Ordinal)) {
+        throw 'Expected one Tauri bundle marker in the unbundled application'
+    }
+    [Text.Encoding]::ASCII.GetBytes('NSS').CopyTo($bytes, ($offset + $marker.Length - 3))
+    return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+}
+
 try {
     New-Item -ItemType Directory -Path $run,$app,$temp,$slow,$small,$partial | Out-Null
-    Expand-Archive -LiteralPath "$root\dist\Sentry-windows-x64.zip" -DestinationPath $app
+    if ($Installer) {
+        # Verify the installer payload without changing this account's installation or registry.
+        & $SevenZip x "$root\dist\Sentry-Setup-x64.exe" "-o$app" Sentry.exe sentry-engine.exe WebView2Loader.dll Inter-LICENSE.txt | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Installer extraction failed' }
+        $payload = @('Sentry.exe','sentry-engine.exe','Inter-LICENSE.txt')
+        $release = Join-Path $root 'desktop\src-tauri\target\release'
+        if (Test-Path -LiteralPath "$release\WebView2Loader.dll") { $payload += 'WebView2Loader.dll' }
+        foreach ($file in $payload) {
+            if ((Get-FileHash -LiteralPath "$app\$file").Hash -ne (Get-ExpectedPayloadHash "$release\$file")) {
+                throw "Unexpected installer content for $file"
+            }
+        }
+        Write-Output 'PASS Installer contents match the release build'
+    } else {
+        Expand-Archive -LiteralPath "$root\dist\Sentry-windows-x64.zip" -DestinationPath $app
+    }
     # Static text only. Give the automation enough time to observe a live syntax worker.
     $text = "example = 'sample'" + [Environment]::NewLine
     foreach ($n in 1..100) {
         [IO.File]::WriteAllText("$slow\$n.py", ($text * 2000))
     }
     [IO.File]::WriteAllText("$small\sample.txt", "hello " + [char]0x202e + " example")
+    [IO.File]::WriteAllText("$small\requirements.txt", 'sentry-example==1.2.3')
     [IO.File]::WriteAllText("$partial\large.txt", ('a' * 1048577))
     $before = (Get-FileHash -LiteralPath "$small\sample.txt").Hash
     $process = Start-Process -FilePath "$app\Sentry.exe" -WorkingDirectory $app -PassThru -WindowStyle Hidden -Environment @{
@@ -114,11 +157,21 @@ try {
     Assert-FixtureCleanup
     Write-Output 'PASS Rescan, evidence, input integrity and cleanup'
 
+    Select-SentryTab 'Inventory 2'
+    $null = Wait-SentryControl 'sample.txt'
+    Select-SentryTab 'Dependencies 1'
+    $null = Wait-SentryControl 'sentry-example'
+    $null = Wait-SentryControl 'unchecked'
+    Write-Output 'PASS Inventory and offline package status'
+
     Invoke-SentryButton 'New scan'
     Start-FixtureScan $partial
     $null = Wait-SentryControl 'Partial scan'
     $null = Wait-SentryControl 'Skipped 1'
     $null = Wait-SentryControl 'No findings recorded.*'
+    Select-SentryTab 'Skipped 1'
+    $null = Wait-SentryControl 'large.txt'
+    $null = Wait-SentryControl 'file size limit'
     Assert-FixtureCleanup
     Write-Output 'PASS Partial report for an oversized file'
 
