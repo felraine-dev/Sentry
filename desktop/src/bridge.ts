@@ -6,6 +6,9 @@ export const chooseFolder = () => invoke<string | null>("choose_folder");
 export const getRules = () => invoke<Rule[]>("rules");
 export const historyList = () => invoke<Summary[]>("history");
 export const clearHistory = () => invoke<void>("clear_history");
+export type ReportFormat = "text" | "json";
+export const exportReport = (id: number, format: ReportFormat) =>
+  invoke<boolean>("export_report", { id, format });
 export const cancelScan = (id: number) =>
   invoke<boolean>("cancel_scan", { id });
 export function inspect(

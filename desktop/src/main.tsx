@@ -160,6 +160,7 @@ function App() {
   const [records, setRecords] = useState<Summary[]>([]),
     [rules, setRules] = useState<Rule[]>([]);
   const [result, setResult] = useState<{
+    id: number;
     report: Report;
     target: Target;
   } | null>(null);
@@ -250,7 +251,7 @@ function App() {
           if (active.current === id) setProgress(event);
         },
       );
-      setResult({ target: t, report });
+      setResult({ id, target: t, report });
       navigate("Scan results");
       if (settings.history) {
         if (saved) reload();

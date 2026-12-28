@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ExportReport } from "./ExportReport";
 import {
   Search,
   ShieldAlert,
@@ -206,11 +207,13 @@ const sections = {
 };
 type Section = keyof typeof sections;
 export function Results({
+  id,
   target,
   report,
   onLookup,
   canScan,
 }: {
+  id: number;
   target: Target;
   report: Report;
   onLookup: (keys: string[]) => void;
@@ -234,6 +237,7 @@ export function Results({
         <strong className={report.status === "partial" ? "warning" : ""}>
           {report.status === "partial" ? "Partial scan" : "Scan complete"}
         </strong>
+        <ExportReport key={id} id={id} report={report} />
       </div>
       <p>
         {count(c.files_found, "file")} · {count(c.directories_found, "folder")}{" "}

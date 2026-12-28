@@ -57,6 +57,7 @@ function render(findings: Finding[]) {
   };
   return renderToStaticMarkup(
     <Results
+      id={7}
       report={report}
       target={{ mode: "scan", value: "C:/example" }}
       onLookup={() => {
@@ -72,6 +73,19 @@ test("untrusted evidence stays inert and directional controls are visible", () =
   expect(output).toContain("test\\u202e.txt:2");
   expect(output).not.toContain("<script>");
   expect(output).not.toContain('href="https://example.invalid');
+});
+test("export choices describe scope, privacy and partial coverage", () => {
+  const output = render([finding]);
+  for (const label of [
+    "Export report",
+    "Plain text (.txt)",
+    "JSON (.json)",
+    "regardless of filters",
+    "Partial scan.",
+    "Review before sharing.",
+  ])
+    expect(output).toContain(label);
+  expect(output).not.toContain("Report saved");
 });
 test("empty partial results retain the warning and coverage reason", () => {
   const output = render([]);

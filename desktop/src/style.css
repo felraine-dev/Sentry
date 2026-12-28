@@ -1,4 +1,77 @@
 @import "tailwindcss";
+.export {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-shrink: 0;
+}
+.export-saved {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--success);
+  font-size: 12px;
+}
+.report-dialog {
+  margin: auto;
+  padding: 24px;
+  width: min(448px, 90vw);
+  max-height: 90vh;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.report-dialog::backdrop {
+  background: rgb(3 8 18 / 75%);
+}
+.report-dialog legend {
+  font-weight: 600;
+  font-size: 13px;
+  margin-top: 8px;
+}
+.report-dialog fieldset {
+  margin: 18px 0;
+}
+.format-choice {
+  cursor: pointer;
+  margin-top: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  gap: 14px;
+}
+.format-choice:has(:checked) {
+  border-color: var(--gold);
+  background: var(--surface);
+}
+.format-choice:has(:checked) svg {
+  color: var(--gold);
+}
+.format-choice small {
+  display: block;
+  margin-top: 4px;
+  line-height: 1.5;
+}
+.format-choice input {
+  accent-color: var(--gold);
+  flex-shrink: 0;
+  width: 17px;
+  height: 17px;
+}
+.report-dialog .export-privacy {
+  display: flex;
+  gap: 10px;
+  font-size: 13px;
+  margin: 18px 0;
+}
+.export-actions {
+  justify-content: flex-end;
+}
+.export-actions button {
+  height: 40px;
+  font-size: 14px;
+}
 .snapshot {
   margin: 12px 0;
   color: var(--muted);
