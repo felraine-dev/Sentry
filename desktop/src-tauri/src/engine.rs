@@ -5,8 +5,9 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     os::windows::process::CommandExt,
     process::{Child, Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::{mpsc, Arc, Mutex},
     thread,
+    time::{Duration, Instant},
 };
 use tauri::ipc::Channel;
 
@@ -17,6 +18,8 @@ const INVALID: Failure =
 const BAD_REPORT: Failure = "The scanner returned an unreadable or oversized report.";
 const CANCELLED: Failure = "scan_cancelled";
 const ISOLATION: Failure = "Could not isolate the scanner. No scan was started.";
+const STALLED: Failure = "GitHub stopped responding. Check your connection and retry the download.";
+const TIMED_OUT: Failure = "The GitHub download timed out. Check your connection or increase Download time under Scan limits.";
 static SCAN: Mutex<Option<Active>> = Mutex::new(None);
 
 struct Active {
@@ -48,6 +51,8 @@ pub struct Request {
     pub value: String,
     max_files: u32,
     seconds: u32,
+    #[serde(default = "download_default")]
+    download_seconds: u32,
     #[serde(rename = "fileMB")]
     file_mb: u32,
     #[serde(rename = "downloadMB")]
@@ -56,10 +61,17 @@ pub struct Request {
     #[serde(default)]
     history: bool,
 }
-#[derive(Deserialize, Serialize)]
+fn download_default() -> u32 {
+    60
+}
+
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Progress {
     stage: String,
     files: u32,
+    received: Option<u64>,
+    total: Option<u64>,
+    elapsed_ms: Option<u64>,
 }
 
 impl Request {
@@ -81,6 +93,7 @@ impl Request {
             || input.chars().any(|c| c.is_control() || c == '"')
             || !(1..=30000).contains(&self.max_files)
             || !(1..=300).contains(&self.seconds)
+            || !(1..=300).contains(&self.download_seconds)
             || !(1..=8).contains(&self.file_mb)
             || !(1..=64).contains(&self.download_mb)
             || self.coordinates.len() > 50
@@ -102,6 +115,12 @@ impl Request {
             "--max-download-bytes".into(),
             (self.download_mb << 20).to_string(),
         ];
+        if self.mode == "github" {
+            args.extend([
+                "--max-download-seconds".into(),
+                self.download_seconds.to_string(),
+            ]);
+        }
         if self.coordinates.is_empty() {
             args.push("--osv-preview".into())
         }
@@ -188,11 +207,20 @@ fn scan(id: u32, request: &Request, progress: Channel<Progress>) -> Result<Value
     let _ = progress.send(Progress {
         stage: "starting".into(),
         files: 0,
+        received: None,
+        total: None,
+        elapsed_ms: None,
     });
     let mut input = child.stdin.take().unwrap();
     let sent = serde_json::to_writer(&mut input, request).is_ok() && input.flush().is_ok();
     drop(input);
-    let result = collect(child, &request.mode, Some(progress));
+    let watchdog = (request.mode == "github").then(|| {
+        (
+            job.clone(),
+            Duration::from_secs(request.download_seconds.into()),
+        )
+    });
+    let result = collect(child, &request.mode, Some(progress), watchdog);
     // Finalize under the same lock as Cancel. A late request cannot cancel
     // a completed scan, suppress a later scan or race the history insert.
     let finished = SCAN.lock().map_err(|_| ENGINE)?.take().ok_or(ENGINE)?;
@@ -216,16 +244,95 @@ fn scan(id: u32, request: &Request, progress: Channel<Progress>) -> Result<Value
     result
 }
 
+// A blocked Windows DNS or TLS call can outlive Python's cooperative
+// deadline. Monitor only this job, and disarm before local ZIP analysis.
+fn watch_download(
+    events: mpsc::Receiver<Progress>,
+    budget: Duration,
+    idle: Duration,
+) -> Option<Failure> {
+    let mut deadline = None;
+    let mut last_progress = Instant::now();
+    let mut received = 0;
+    loop {
+        let remaining = deadline.map(|end: Instant| end.saturating_duration_since(Instant::now()));
+        let silence = idle.saturating_sub(last_progress.elapsed());
+        let wait = remaining.map_or(silence, |time| time.min(silence));
+        if wait.is_zero() {
+            return Some(if remaining == Some(Duration::ZERO) {
+                TIMED_OUT
+            } else if deadline.is_none() {
+                "The scan engine took too long to start. Reopen Sentry and try again."
+            } else {
+                STALLED
+            });
+        }
+        let event = match events.recv_timeout(wait) {
+            Ok(event) => event,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+        };
+        match event.stage.as_str() {
+            "validating" | "inspecting" | "advisories" => return None,
+            "contacting" | "waiting" | "downloading" => {
+                let bytes = event.received.unwrap_or(0);
+                if deadline.is_none() || event.stage == "waiting" || bytes > received {
+                    last_progress = Instant::now();
+                    deadline.get_or_insert(last_progress + budget);
+                    received = bytes;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn github_error(reason: Option<&str>) -> Failure {
+    match reason {
+        Some("invalid_github_url") => "Use a public repository URL in the form https://github.com/owner/repository.",
+        Some("github_not_found_or_private") => "GitHub could not find this public repository. Check the name and visibility.",
+        Some("github_access_or_rate_limit") => "GitHub denied access or reached its anonymous request limit. Try again later.",
+        Some("download_stalled") => STALLED,
+        Some("download_timeout") => TIMED_OUT,
+        Some("github_dns_failed") => "Could not resolve GitHub’s address. Check your network connection.",
+        Some("github_connection_failed") => "Could not connect directly to GitHub. Check your network connection.",
+        Some("github_tls_failed") => "Could not establish a secure connection to GitHub. Check the system clock and network.",
+        Some("github_network_or_storage_error") => "The snapshot transfer failed. Check your connection and free temporary disk space.",
+        Some("incomplete_download" | "github_download_failed") => "GitHub did not return a complete snapshot. Try again later.",
+        Some("download_size_limit") => "The snapshot exceeds the download limit. Increase Download (MiB) up to 64 or scan a local folder.",
+        Some("file_size_limit") => "A file exceeds the archive file size limit. Increase File size (MiB) up to 8 or scan a local folder.",
+        Some("file_limit") => "The archive exceeds the file limit. Increase File count under Scan limits or scan smaller local folders.",
+        Some("entry_limit" | "archive_index_limit" | "extracted_size_limit" | "depth_limit") =>
+            "The archive exceeds the folder, index or expanded size limits. Scan smaller local folders.",
+        Some("untrusted_github_redirect" | "non_public_destination" | "untrusted_github_host") =>
+            "Sentry blocked an unexpected GitHub destination. Check the canonical repository URL and network.",
+        Some("archive_special_file") => "The snapshot contains a link or special file. Sentry rejected the archive before analysis.",
+        _ => "Sentry could not validate this GitHub snapshot. It may be damaged, unsupported or outside the archive safety limits.",
+    }
+}
+
 fn collect(
     mut child: Child,
     mode: &str,
     progress: Option<Channel<Progress>>,
+    watchdog: Option<(Arc<Job>, Duration)>,
 ) -> Result<Value, Failure> {
+    let (pulse, receiver) = mpsc::channel();
+    let monitor = watchdog.map(|(job, budget)| {
+        thread::spawn(move || {
+            let reason = watch_download(receiver, budget, Duration::from_secs(20))?;
+            let _ = job.terminate();
+            Some(reason)
+        })
+    });
     let err = child.stderr.take().unwrap();
     let events = thread::spawn(move || {
         for line in BufReader::new(err).lines().map_while(Result::ok) {
-            if let (Some(tx), Ok(event)) = (&progress, serde_json::from_str::<Progress>(&line)) {
-                let _ = tx.send(event);
+            if let Ok(event) = serde_json::from_str::<Progress>(&line) {
+                let _ = pulse.send(event.clone());
+                if let Some(tx) = &progress {
+                    let _ = tx.send(event);
+                }
             }
         }
     });
@@ -239,6 +346,11 @@ fn collect(
         .read_to_end(&mut data);
     let status = child.wait().map_err(|_| ENGINE)?;
     let _ = events.join();
+    if let Some(handle) = monitor {
+        if let Some(reason) = handle.join().map_err(|_| ENGINE)? {
+            return Err(reason);
+        }
+    }
     if read.is_err() || data.len() as u64 > LIMIT {
         return Err(BAD_REPORT);
     }
@@ -254,9 +366,7 @@ fn collect(
             Some("osv_selection_not_in_preview") => {
                 "Dependencies changed. Scan again before selecting packages."
             }
-            _ if mode == "github" => {
-                "Could not inspect this public repository. Check its URL, availability and archive limits."
-            }
+            reason if mode == "github" => github_error(reason),
             _ => "Cannot inspect this folder. Check its path, permissions and filesystem restrictions.",
         }),
         _ => Err(BAD_REPORT),
@@ -273,7 +383,7 @@ pub async fn rules() -> Result<Value, Failure> {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|_| ENGINE)?;
-        collect(child, "rules", None)
+        collect(child, "rules", None, None)
     })
     .await
     .map_err(|_| ENGINE)?
@@ -351,6 +461,7 @@ mod tests {
             value: r"C:\sample & test".into(),
             max_files: 20000,
             seconds: 30,
+            download_seconds: 60,
             file_mb: 1,
             download_mb: 32,
             coordinates: vec![],
@@ -407,5 +518,58 @@ mod tests {
         }
         .args()
         .is_err());
+    }
+
+    #[test]
+    fn github_has_an_independent_bounded_deadline() {
+        let mut request = Request {
+            mode: "github".into(),
+            value: "https://github.com/example/sample".into(),
+            ..example()
+        };
+        assert!(request
+            .args()
+            .unwrap()
+            .windows(2)
+            .any(|w| w == ["--max-download-seconds", "60"]));
+        assert!(!example()
+            .args()
+            .unwrap()
+            .contains(&"--max-download-seconds".into()));
+        request.download_seconds = 301;
+        assert!(request.args().is_err());
+        request.download_seconds = 0;
+        assert!(request.args().is_err());
+    }
+
+    #[test]
+    fn watchdog_observes_stalls_deadlines_and_handoff() {
+        let short = Duration::from_millis(10);
+        let long = Duration::from_secs(2);
+        let event: Progress = serde_json::from_str(
+            r#"{"stage":"downloading","files":0,"received":512,"total":null,"elapsed_ms":22}"#,
+        )
+        .unwrap();
+        for (budget, idle, expected) in [(short, long, TIMED_OUT), (long, short, STALLED)] {
+            let (tx, rx) = mpsc::channel();
+            tx.send(event.clone()).unwrap();
+            assert_eq!(watch_download(rx, budget, idle), Some(expected));
+        }
+        let (tx, rx) = mpsc::channel();
+        tx.send(event).unwrap();
+        tx.send(serde_json::from_str(r#"{"stage":"validating","files":0}"#).unwrap())
+            .unwrap();
+        assert_eq!(watch_download(rx, long, long), None);
+        let (tx, rx) = mpsc::channel();
+        drop(tx);
+        assert_eq!(watch_download(rx, long, long), None);
+    }
+
+    #[test]
+    fn github_errors_are_actionable_and_never_echo_input() {
+        assert!(github_error(Some("file_limit")).contains("File count"));
+        assert!(github_error(Some("file_size_limit")).contains("File size"));
+        assert!(github_error(Some("github_access_or_rate_limit")).contains("GitHub"));
+        assert!(!github_error(Some("private-path")).contains("private-path"));
     }
 }
