@@ -2,6 +2,7 @@
 mod engine;
 mod history;
 mod job;
+mod report;
 
 #[tauri::command]
 async fn choose_folder() -> Option<String> {
