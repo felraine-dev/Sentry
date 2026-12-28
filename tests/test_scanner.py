@@ -93,6 +93,17 @@ def test_signals(tmp_path, name, body, expected):
                                     "severity", "confidence", "recommended_action"))
 
 
+def test_explain_credential_and_eval_patterns_without_echoing_input(tmp_path):
+    put(tmp_path, "example.js", "const password = 'synthetic-private';\n"
+        "const sample = data => eval(data.privateField);")
+    put(tmp_path, "config.txt", "api_key='synthetic-private'\n" + "ghp_" + "Z" * 36)
+    report = scan(tmp_path)
+    assert {row["evidence"] for row in report["findings"]} == {
+        "Password field [credential redacted]", "API key field [credential redacted]",
+        "GitHub token pattern [credential redacted]", "eval([argument redacted])"}
+    assert all(token not in json.dumps(report) for token in ("synthetic-private", "privateField", "ghp_"))
+
+
 def test_no_disclosure(tmp_path, capsys):
     secret = "ghp_" + "Z" * 36
     put(tmp_path, "review\u202e.md", "line one\n" + secret + " \u202e <script>example")

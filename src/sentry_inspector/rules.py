@@ -198,6 +198,17 @@ def redact_path(path):
     return SECRET.sub("[credential redacted]", path)
 
 
+def credential_evidence(match):
+    # Only emit fixed labels. Neither key spelling nor matched values leave the scanner.
+    prefix = match[0][:6].lower()
+    for key, label in (("pass", "Password field"), ("api", "API key field"),
+                       ("secret", "Secret field"), ("access", "Access token field"),
+                       ("akia", "AWS access key ID pattern"), ("gh", "GitHub token pattern")):
+        if prefix.startswith(key):
+            return label + " [credential redacted]"
+    return "[credential redacted]"
+
+
 def inspect_line(item, line, number, emit):
     for rule, pattern in MATCHERS:
         if rule.scope == "agent" and "agent" not in item["roles"]:
@@ -207,6 +218,8 @@ def inspect_line(item, line, number, emit):
             evidence = rule.evidence
             if rule.rule_id == "TXT001":
                 evidence = f"[U+{ord(match[0]):04X}]"
+            elif rule.rule_id == "SEC001":
+                evidence = credential_evidence(match)
             emit(rule, number, evidence)
 
 
@@ -228,6 +241,8 @@ def inspect_syntax(language, text, emit, worker, hook=None):
     for identifier, start, end in hits:
         rule = BY_ID[identifier]
         evidence = rule.evidence
+        if identifier == "RUN002" and language in {"JavaScript", "TypeScript", "TSX"}:
+            evidence = "eval([argument redacted])"
         if hook:
             # Line numbers in a decoded JSON string are not manifest locations.
             start = end = None
