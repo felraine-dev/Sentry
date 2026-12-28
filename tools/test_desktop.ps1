@@ -7,6 +7,40 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+# The Windows file picker can expose native Button/Edit controls as panes
+# without accessibility actions. Only interact with this test process's dialog.
+Add-Type -TypeDefinition @"
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class SentrySaveDialog {
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, string text);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, StringBuilder text);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    static void Verify(IntPtr h, uint pid) {
+        uint owner;
+        if (h == IntPtr.Zero || GetWindowThreadProcessId(h, out owner)==0 || owner != pid)
+            throw new InvalidOperationException("Not a test dialog control");
+    }
+    public static void SetPath(IntPtr h, uint pid, string path) {
+        Verify(h,pid);
+        // Replace the selection as a user edit, so the shell updates its
+        // filename model as well as the visible edit control.
+        SendMessage(h,0x00B1,IntPtr.Zero,(IntPtr)(-1)); // EM_SETSEL
+        SendMessage(h,0x00C2,(IntPtr)1,path); // EM_REPLACESEL
+        var check = new StringBuilder(path.Length+2);
+        SendMessage(h,0x000D,(IntPtr)check.Capacity,check); // WM_GETTEXT
+        if (check.ToString()!=path) throw new InvalidOperationException("Unexpected fixture path");
+    }
+    public static void Click(IntPtr h, uint pid) {
+        Verify(h,pid);
+        if (!PostMessage(h,0x00F5,IntPtr.Zero,IntPtr.Zero)) // BM_CLICK
+            throw new InvalidOperationException("Could not press dialog button");
+    }
+}
+"@
 $root = Split-Path -Parent $PSScriptRoot
 $build = (Resolve-Path -LiteralPath "$root\build").Path
 $run = Join-Path $build ("desktop-test-" + [guid]::NewGuid().ToString('N'))
@@ -45,12 +79,86 @@ function Wait-SentryControl([string]$Name, [string]$Type = '') {
 
 function Invoke-SentryButton([string]$Name) {
     $button = Wait-SentryControl $Name 'Button'
-    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $action = $null
+    if ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$action)) {
+        $action.Invoke()
+    } elseif ($button.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$action)) {
+        # WebView2 can expose buttons with aria-haspopup as expandable controls.
+        $action.Expand()
+    } else {
+        throw "Unsupported action for $Name ($($button.GetSupportedPatterns().ProgrammaticName))"
+    }
 }
 
 function Select-SentryTab([string]$Name) {
     $button = Wait-SentryControl $Name 'Button'
     $button.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+}
+
+function Wait-ReportDialog {
+    $pidFilter = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $process.Id)
+    $classFilter = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ClassNameProperty, '#32770')
+    for ($i=0; $i -lt 120; $i++) {
+        $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
+            [System.Windows.Automation.TreeScope]::Children, $pidFilter)
+        foreach ($candidate in $windows) {
+            $dialogs=$candidate.FindAll([System.Windows.Automation.TreeScope]::Subtree, $classFilter)
+            foreach ($modal in $dialogs) {
+                if ($modal.Current.ProcessId -eq $process.Id -and $modal.Current.Name -eq 'Export Sentry report') {
+                    return $modal
+                }
+            }
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    throw "Native report save dialog did not open. Windows $($windows.Current.Name) dialogs $($dialogs.Current.Name)"
+}
+
+function Get-DialogControl($Dialog, [string]$Id) {
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $Id)
+    $type = if ($Id -eq '1001') { 'Edit' } else { 'Button' }
+    for ($i=0; $i -lt 50; $i++) {
+        $items = $Dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
+        foreach ($item in $items) {
+            if ($item.Current.ClassName -eq $type -and $item.Current.IsEnabled) {
+                return [IntPtr]$item.Current.NativeWindowHandle
+            }
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    throw "Save dialog $type control $Id was unavailable"
+}
+
+function Save-FixtureReport([ValidateSet('txt','json')]$Extension, [switch]$Cancel) {
+    Invoke-SentryButton 'Export report'
+    if ($Extension -eq 'json') {
+        $radio = Wait-SentryControl 'JSON*' 'RadioButton'
+        $radio.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    }
+    Invoke-SentryButton 'Save as*'
+    $dialog = Wait-ReportDialog
+    if ($Cancel) {
+        [SentrySaveDialog]::Click((Get-DialogControl $dialog '2'), $process.Id)
+        Invoke-SentryButton 'Close export'
+        if (Find-SentryControl 'Report saved') { throw 'Cancellation was reported as a successful save' }
+        return
+    }
+    $path = Join-Path $run "saved fixture.$Extension"
+    # Wait for the common dialog to finish populating its suggested filename.
+    Start-Sleep -Milliseconds 900
+    $field = Get-DialogControl $dialog '1001'
+    [SentrySaveDialog]::SetPath($field, $process.Id, $path)
+    Start-Sleep -Milliseconds 250
+    [SentrySaveDialog]::Click((Get-DialogControl $dialog '1'), $process.Id)
+    $null = Wait-SentryControl 'Report saved'
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)) {
+        $created = Get-ChildItem -LiteralPath $run -File -Recurse | Where-Object { $_.Name -match 'Sentry-report|saved fixture' }
+        throw "Unexpected output location. Test exports $($created.FullName)"
+    }
+    return [IO.File]::ReadAllText($path)
 }
 
 function Start-FixtureScan([string]$Path) {
@@ -184,6 +292,33 @@ try {
     $null = Wait-SentryControl 'Partial scan'
     $null = Wait-SentryControl 'Skipped 1'
     Write-Output 'PASS Early cancellation preserves the last completed report'
+
+    # An extra inert fixture exercises redaction and partial coverage together.
+    $secret = 'ghp_' + ('Z' * 36)
+    [IO.File]::WriteAllText("$partial\README.md", "Synthetic credential $secret")
+    Invoke-SentryButton 'New scan'
+    Start-FixtureScan $partial
+    $null = Wait-SentryControl 'Partial scan'
+    $null = Wait-SentryControl '*SEC001*'
+    # A fresh scan would see three files. Export must retain the two-file snapshot.
+    [IO.File]::WriteAllText("$partial\later.txt", 'added after scan')
+    Save-FixtureReport txt -Cancel
+    $textReport = Save-FixtureReport txt
+    $jsonReport = Save-FixtureReport json
+    foreach ($content in @($textReport,$jsonReport)) {
+        if ($content.Contains($secret) -or $content.Contains($run) -or $content.Contains($run.Replace('\','\\'))) {
+            throw 'Sensitive data was present in an export'
+        }
+        foreach ($expected in @('SEC001','file_size_limit','Zero findings cannot establish repository safety')) {
+            if (!$content.Contains($expected)) { throw "Missing report detail $expected" }
+        }
+    }
+    $parsed = $jsonReport | ConvertFrom-Json -AsHashtable
+    if ($parsed.status -ne 'partial' -or $parsed.schema_version -ne '1.1' -or
+        $parsed.inventory.files.Count -ne 2 -or $parsed.coverage.skipped_entries -ne 1 -or
+        !$textReport.Contains('PARTIAL')) { throw 'Export coverage or schema mismatch' }
+    Assert-FixtureCleanup
+    Write-Output 'PASS Native export cancellation, text, JSON, partial coverage and redaction'
 } finally {
     if ($process -and !$process.HasExited) {
         $process.Refresh()
