@@ -156,7 +156,8 @@ def data_offset(stream, archive, info, index_start):
 def index_archive(stream, limits, check, progress=None):
     """Validate the entire bounded index, including entries past the analysis cap."""
     count, index_start = preflight(stream, limits, check)
-    members, seen, explicit = [], {}, set()
+    members, seen = [], {}
+    wrapper_seen = False
     root = None
     expanded = 0
     try:
@@ -173,16 +174,27 @@ def index_archive(stream, limits, check, progress=None):
                 if parts[0] != root:
                     raise Rejected("multiple_archive_roots")
                 path = "/".join(parts[1:])
-                if path in explicit:
-                    raise Rejected("duplicate_archive_path")
-                explicit.add(path)
+                if not path:
+                    if wrapper_seen:
+                        raise Rejected("duplicate_archive_path")
+                    wrapper_seen = True
                 # Count implicit parents and reject case, Unicode and file/directory aliases.
                 for i in range(2, len(parts) + 1):
-                    prefix = "/".join(parts[1:i])
+                    explicit = i == len(parts)
+                    prefix = path if explicit else "/".join(parts[1:i])
                     key = unicodedata.normalize("NFC", prefix.casefold())
-                    label = (prefix, i < len(parts) or info.is_dir())
-                    if seen.setdefault(key, label) != label:
-                        raise Rejected("archive_path_collision")
+                    directory = not explicit or info.is_dir()
+                    prior = seen.get(key)
+                    if prior is not None:
+                        if prior[0] != prefix or prior[1] != directory:
+                            raise Rejected("archive_path_collision")
+                        if not explicit:
+                            continue
+                        if prior[2]:
+                            raise Rejected("duplicate_archive_path")
+                    # Share ordinary lowercase paths and track explicit directories
+                    # in the same index as implicit parents.
+                    seen[prefix if key == prefix else key] = (prefix, directory, explicit)
                     if len(seen) > min(750_000, limits.max_entries):
                         raise Rejected("entry_limit")
                 # Even files that will be skipped count against the complete

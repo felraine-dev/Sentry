@@ -67,6 +67,18 @@ def test_duplicate():
         index(buf)
 
 
+def test_shared_directory_index_preserves_explicit_and_implicit_checks():
+    buf = fixture(("root/a/b", "ok"), ("root/a/", ""), ("root/a/c", "ok"))
+    assert index(buf)[1] == 1
+    for duplicate in ("root/", "root/a/"):
+        with pytest.warns(UserWarning):
+            buf = fixture((duplicate, ""), ("root/a/b", "ok"), (duplicate, ""))
+        with pytest.raises(Rejected, match="duplicate"):
+            index(buf)
+    with pytest.raises(Rejected, match="archive_path_collision"):
+        index(fixture(("root/a/b", "ok"), ("root/A/", "")))
+
+
 @pytest.mark.parametrize("attr", [stat.S_IFLNK << 16, stat.S_IFCHR << 16, stat.S_IFIFO << 16, 1024])
 def test_special_members(attr):
     info = ZipInfo("root/alias")
