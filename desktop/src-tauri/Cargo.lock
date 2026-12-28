@@ -2810,6 +2810,8 @@ dependencies = [
  "serde_json",
  "tauri",
  "tauri-build",
+ "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
