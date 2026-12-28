@@ -1,3 +1,5 @@
+import mark from "../mark.svg";
+
 export function Hero() {
   return (
     <header className="hero">
@@ -73,15 +75,7 @@ export function Hero() {
           transform="translate(9 1)"
         />
         <use href="#shield" fill="#14294a" stroke="#5487ca" strokeWidth="1.5" />
-        <path d="M251 19 316 44V84Q316 133 251 172Z" fill="#0f1d36" />
-        <path
-          fill="#F4C542"
-          d="M251 30 306 51V81H294V59L251 43 208 59V84Q208 119 251 146Q284 125 292 98H305Q298 134 251 160Q196 129 196 84V51Z"
-        />
-        <path
-          fill="#FFE39A"
-          d="M251 30V43L208 59V84Q208 119 251 146V160Q196 129 196 84V51Z M227 81H283L275 98H227Z"
-        />
+        <image href={mark} x="182" y="26" width="138" height="138" />
       </svg>
     </header>
   );
