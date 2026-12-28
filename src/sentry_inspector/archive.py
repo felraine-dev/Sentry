@@ -105,7 +105,7 @@ def data_offset(stream, archive, info, index_start):
 
 
 def index_archive(stream, limits, check):
-    """Reject the entire snapshot on policy violations, before analyzing any file."""
+    """Validate the entire bounded index, including entries past the analysis cap."""
     count, index_start = preflight(stream, limits, check)
     members, seen, explicit = [], {}, set()
     root = None
@@ -146,8 +146,8 @@ def index_archive(stream, limits, check):
                 if info.is_dir():
                     read_member(stream, member, check)
                 else:
-                    if len(members) >= limits.max_files:
-                        raise Rejected("file_limit")
+                    # max_entries bounds this list. The shared scanner enforces
+                    # max_files before classifying or decompressing each file.
                     members.append(member)
     except (BadZipFile, UnicodeError, NotImplementedError, RuntimeError, struct.error, OverflowError) as exc:
         raise Rejected("invalid_zip") from exc

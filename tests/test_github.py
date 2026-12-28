@@ -152,6 +152,17 @@ def test_failed_github_cli_omits_raw_input(capsys):
     assert "secret" not in output and json.loads(output)["error"] == "invalid_github_url"
 
 
+def test_file_limit_preserves_partial_github_report(monkeypatch, capsys, tmp_path):
+    mock_requests(monkeypatch, Response(status=302, Location=TARGET), Response(sample()))
+    assert main(["github", URL, "--max-files", "1", "--format", "json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "partial"
+    assert report["coverage"]["stopped_reason"] == "file_limit"
+    assert report["coverage"]["snapshot_files"] == 2
+    assert report["coverage"]["files_found"] == 1
+    assert not list(tmp_path.iterdir())
+
+
 def test_github_cli_budget(monkeypatch, capsys):
     mock_requests(monkeypatch, Response(status=302, Location=TARGET), Response(sample()))
     assert main(["github", URL, "--max-download-bytes", "1"]) == 2

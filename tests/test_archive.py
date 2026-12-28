@@ -78,7 +78,7 @@ def test_special_members(attr):
 @pytest.mark.parametrize("option,expected", [
     ("max_download_bytes", "download_size_limit"), ("max_file_bytes", "file_size_limit"),
     ("max_extracted_bytes", "extracted_size_limit"), ("max_entries", "entry_limit"),
-    ("max_depth", "depth_limit"), ("max_files", "file_limit"),
+    ("max_depth", "depth_limit"),
 ])
 def test_caps(option, expected):
     with pytest.raises(Rejected, match=expected):
@@ -155,3 +155,39 @@ def test_validate_all_paths_before_running_rules(monkeypatch):
     monkeypatch.setattr(scanner, "inspect_text", lambda *args: pytest.fail("analysis began too soon"))
     with pytest.raises(Rejected):
         scan_snapshot(fixture(("root/first", "sample"), ("root/../bad", "text")), Limits())
+
+
+def test_file_limit_stops_before_extra_reads_and_preserves_findings(monkeypatch):
+    from sentry_inspector import scanner
+    reads = []
+    original = scanner.read_member
+
+    def observe(stream, member, check):
+        reads.append(member.path)
+        return original(stream, member, check)
+
+    monkeypatch.setattr(scanner, "read_member", observe)
+    entries = [("root/doc.txt", "test\u202e"), ("root/other.txt", "extra"), ("root/last", "ok")]
+    report = scan_snapshot(fixture(*entries), Limits(max_files=1))
+    assert report["status"] == "partial"
+    assert report["coverage"]["snapshot_files"] == 3
+    assert report["coverage"]["files_found"] == 1
+    assert report["coverage"]["stopped_reason"] == "file_limit"
+    assert report["skipped"] == [{"path": "other.txt", "reason": "file_limit"}]
+    assert reads == ["doc.txt"] and len(report["findings"]) == 1
+    full = scan_snapshot(fixture(*entries), Limits(max_files=3))
+    assert full["status"] == "complete"
+    assert full["coverage"]["snapshot_files"] == full["coverage"]["files_found"] == 3
+
+
+@pytest.mark.parametrize("last,reason", [
+    (("root/../escape", "ok"), "invalid_archive_path"),
+    (("root/SECOND", "ok"), "archive_path_collision"),
+    (("root/tail", "oversized"), "file_size_limit"),
+])
+def test_reject_unsafe_archive_even_past_file_cap(monkeypatch, last, reason):
+    from sentry_inspector import scanner
+    monkeypatch.setattr(scanner, "read_member", lambda *args: pytest.fail("premature file read"))
+    buf = fixture(("root/first", "ok"), ("root/second", "ok"), last)
+    with pytest.raises(Rejected, match=reason):
+        scan_snapshot(buf, Limits(max_files=1, max_file_bytes=5))

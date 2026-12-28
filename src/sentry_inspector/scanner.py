@@ -52,6 +52,7 @@ class _Scan:
         self.findings = []
         self.skipped = []
         self.directories = self.entries = self.analyzed = self.bytes_read = 0
+        self.snapshot_files = None
         self.current = "."
 
     def check_time(self):
@@ -191,6 +192,7 @@ class _Scan:
 
     def snapshot(self, stream):
         members, self.directories = index_archive(stream, self.limits, self.check_time)
+        self.snapshot_files = len(members)
         self.entries = self.directories + len(members)
         for member in members:
             self.current = member.path
@@ -229,6 +231,8 @@ class _Scan:
             bytes_read=self.bytes_read, skipped_entries=len(self.skipped),
             stopped_reason=stopped, duration_ms=round((monotonic() - self.start) * 1000, 2),
         )
+        if self.snapshot_files is not None:
+            coverage["snapshot_files"] = self.snapshot_files
         return dict(schema_version=SCHEMA_VERSION, status="partial" if self.skipped else "complete",
                     warning=WARNING, limits=asdict(self.limits), coverage=coverage,
                     dependencies=self.dependencies, inventory=inventory, skipped=self.skipped, findings=self.findings)

@@ -55,7 +55,12 @@ def print_report(report):
     for skip in report["skipped"]:
         print("Skipped", quoted(skip["path"]), skip["reason"])
     if c["stopped_reason"]:
-        print("Traversal stopped early. Remaining entries are unknown.")
+        if "snapshot_files" in c:
+            print(f"Stopped early. Inventoried {c['files_found']} of {c['snapshot_files']} snapshot files.")
+        else:
+            print("Traversal stopped early. Remaining entries are unknown.")
+        if c["stopped_reason"] == "file_limit":
+            print("File count limit reached. Increase --max-files within the entry budget or scan smaller folders.")
     print(report["warning"])
 
 
