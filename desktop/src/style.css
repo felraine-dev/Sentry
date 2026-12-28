@@ -508,6 +508,9 @@ input:invalid {
 .coverage .link {
   margin-top: 6px;
 }
+.pageControls {
+  padding: 12px;
+}
 .cancelled {
   background: var(--surface);
   color: var(--text);

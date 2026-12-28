@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { reportPage } from "./bridge";
 import { ExportReport } from "./ExportReport";
 import { Coverage } from "./Coverage";
 import {
@@ -146,26 +147,70 @@ export function Catalog({ rules }: { rules: Rule[] }) {
   );
 }
 export function Rows({
-  rows,
+  rows = [],
   headers,
+  page,
 }: {
-  rows: string[][];
+  rows?: string[][];
   headers: string[];
+  page?: { id: number; kind: "F" | "S"; total: number };
 }) {
   const [q, query] = useState(""),
     [n, more] = useState(100);
+  const [loaded, setLoaded] = useState<string[][] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const start = n - 100;
+  const id = page?.id,
+    kind = page?.kind;
   const needle = q.trim().toLowerCase();
-  const filtered = needle
-    ? rows.filter((row) =>
-        row.some((cell) => safeText(cell).toLowerCase().includes(needle)),
-      )
-    : rows;
+  useEffect(() => {
+    if (id === undefined || !kind) return;
+    let cancelled = false;
+    setLoaded(null);
+    setFailed(false);
+    const delay = setTimeout(
+      () => {
+        reportPage(id, kind, start, needle)
+          .then((items) => {
+            if (!cancelled)
+              setLoaded(
+                items.map((row) =>
+                  "reason" in row
+                    ? [row.path, readable(row.reason)]
+                    : [
+                        row.path,
+                        row.language || "—",
+                        bytes(row.size_bytes),
+                        row.roles.join(", "),
+                      ],
+                ),
+              );
+          })
+          .catch(() => {
+            if (!cancelled) setFailed(true);
+          });
+      },
+      needle ? 220 : 0,
+    );
+    return () => {
+      cancelled = true;
+      clearTimeout(delay);
+    };
+  }, [id, kind, start, needle]);
+  const filtered = page
+    ? (loaded ?? [])
+    : needle
+      ? rows.filter((row) =>
+          row.some((cell) => safeText(cell).toLowerCase().includes(needle)),
+        )
+      : rows;
   return (
     <>
       <div className="entry">
         <Search />
         <input
           aria-label="Search rows"
+          maxLength={256}
           value={q}
           placeholder="Filter results"
           onChange={(e) => {
@@ -175,10 +220,45 @@ export function Rows({
         />
       </div>
       <div className="panel tableWrap">
-        <p role="status">
-          {Math.min(n, filtered.length).toLocaleString()} of{" "}
-          {filtered.length.toLocaleString()} matching rows
-        </p>
+        {page ? (
+          <div className="row pageControls">
+            <p className="grow" role="status">
+              {failed
+                ? "Could not load this page."
+                : !loaded
+                  ? "Loading rows…"
+                  : filtered.length
+                    ? (start + 1).toLocaleString() +
+                      "–" +
+                      (
+                        start + Math.min(100, filtered.length)
+                      ).toLocaleString() +
+                      (needle
+                        ? " matching rows"
+                        : " of " + page.total.toLocaleString())
+                    : "No matching rows"}
+            </p>
+            <button
+              className="outline"
+              disabled={!start}
+              onClick={() => more(n - 100)}
+            >
+              Previous
+            </button>
+            <button
+              className="outline"
+              disabled={filtered.length <= 100}
+              onClick={() => more(n + 100)}
+            >
+              Next
+            </button>
+          </div>
+        ) : (
+          <p role="status">
+            {Math.min(n, filtered.length).toLocaleString()} of{" "}
+            {filtered.length.toLocaleString()} matching rows
+          </p>
+        )}
         <table>
           <thead>
             <tr>
@@ -190,7 +270,7 @@ export function Rows({
             </tr>
           </thead>
           <tbody>
-            {filtered.slice(0, n).map((row, i) => (
+            {filtered.slice(0, page ? 100 : n).map((row, i) => (
               <tr key={i}>
                 {row.map((col, j) => (
                   <td key={j}>{safeText(col)}</td>
@@ -199,10 +279,10 @@ export function Rows({
             ))}
           </tbody>
         </table>
-        {!filtered.length && (
+        {!page && !filtered.length && (
           <div className="empty">No entries to display.</div>
         )}
-        {n < filtered.length && (
+        {!page && n < filtered.length && (
           <button className="outline" onClick={() => more(n + 100)}>
             Show more
           </button>
@@ -420,18 +500,13 @@ export function Results({
         <Rows
           key={tab}
           headers={["Path", "Language", "Size", "Roles"]}
-          rows={report.inventory.files.map((f) => [
-            f.path,
-            f.language || "—",
-            bytes(f.size_bytes),
-            f.roles.join(", "),
-          ])}
+          page={{ id, kind: "F", total: c.files_found }}
         />
       ) : (
         <Rows
           key={tab}
           headers={["Path", "Reason"]}
-          rows={report.skipped.map((s) => [s.path, readable(s.reason)])}
+          page={{ id, kind: "S", total: c.skipped_entries }}
         />
       )}
     </>

@@ -72,18 +72,30 @@ export function Coverage({
     oversized = 0,
     incomplete = 0,
     other = 0;
-  for (const { reason } of skipped) {
-    if (reason === "binary") binaries++;
-    else if (reason === "file_size_limit") oversized++;
+  const reasons =
+    coverage.skip_counts ??
+    skipped.reduce<Record<string, number>>((counts, { reason }) => {
+      counts[reason] = (counts[reason] ?? 0) + 1;
+      return counts;
+    }, {});
+  for (const [reason, n] of Object.entries(reasons)) {
+    if (reason === "binary") binaries += n;
+    else if (reason === "file_size_limit") oversized += n;
     else if (
       reason === "line_limit" ||
       reason.startsWith("syntax_") ||
       reason.startsWith("parser_")
     )
-      incomplete++;
-    else if (reason !== coverage.stopped_reason) other++;
+      incomplete += n;
+    else if (
+      reason !== coverage.stopped_reason &&
+      reason !== "excluded_directory"
+    )
+      other += n;
   }
   const notes = [
+    reasons.excluded_directory &&
+      count(reasons.excluded_directory, "folder") + " excluded by choice",
     binaries && count(binaries, "binary file") + " excluded from text analysis",
     oversized &&
       count(oversized, "file") +

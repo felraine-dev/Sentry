@@ -12,6 +12,13 @@ export const chooseFolder = () => invoke<string | null>("choose_folder");
 export const getRules = () => invoke<Rule[]>("rules");
 export const historyList = () => invoke<Summary[]>("history");
 export const clearHistory = () => invoke<void>("clear_history");
+type Detail = Report["inventory"]["files"][number] | Report["skipped"][number];
+export const reportPage = (
+  id: number,
+  kind: "F" | "S",
+  start: number,
+  query: string,
+) => invoke<Detail[]>("report_page", { id, kind, start, query });
 export type ReportFormat = "text" | "json";
 export const exportReport = (id: number, format: ReportFormat) =>
   invoke<boolean>("export_report", { id, format });

@@ -175,3 +175,13 @@ test("binary exclusions, size limits and parser failures stay distinct", () => {
     .split("</section>")[0];
   expect(coverage).not.toContain("<strong>");
 });
+
+test("paged inventory coverage uses summary counts without loading any rows", () => {
+  const output = render([], (report) => {
+    report.coverage.stopped_reason = null;
+    report.skipped = [];
+    report.coverage.skip_counts = { binary: 180, excluded_directory: 3 };
+  });
+  expect(output).toContain("180 binary files excluded");
+  expect(output).toContain("3 folders excluded by choice");
+});

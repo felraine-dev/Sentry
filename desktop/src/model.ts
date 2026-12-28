@@ -49,6 +49,8 @@ export type Report = {
     max_file_bytes: number;
   };
   coverage: {
+    skip_counts?: Record<string, number>;
+    exclude_generated?: boolean;
     files_found: number;
     snapshot_files?: number;
     directories_found: number;
