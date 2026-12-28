@@ -164,4 +164,39 @@ Use the trusted checkout and virtual environment prepared above. The following c
 
 The [Tauri v2 sidecar convention](https://v2.tauri.app/develop/sidecar/) uses a target-specific build filename. The harness copies just this file as sentry-engine.exe into a temporary directory, restricts PATH, checks all parser grammars, compares JSON excluding elapsed time, and tests exit codes 0, 1 and 2. PyInstaller unpacks its trusted runtime temporarily. The internal parser child launches the same executable with one fixed worker switch and exchanges data via pipes.
 
-The harness tests the process contract independently of Tauri. A clean Windows 10/11 matrix, Tauri host integration, cancellation of the whole process tree, signing, persistent history and the desktop installer remain release work.
+## Windows desktop · Phase 3
+
+Use **Sentry-Setup-x64.exe** for a per-user Windows installation. The desktop needs the Microsoft Edge WebView2 runtime. The installer can contact Microsoft if that runtime is missing. This private build is unsigned.
+
+For portable use, extract the **entire** Sentry-windows-x64.zip into a trusted location separate from the repositories being inspected. Open Sentry.exe as a normal user. Keep the engine and any loader DLL beside it. Moving Sentry.exe alone will break scanning.
+
+Choose **Local folder** or enter a public repository under **GitHub URL**. Adjust the limits before starting. A partial scan means coverage or analysis was incomplete. Check the Skipped tab and any stop reason. The Dependencies tab offers an optional rescan for selected exact package versions. This contacts OSV and downloads the default branch again for GitHub scans. The snapshot may have changed.
+
+Reports live in memory. Settings persist in the local WebView profile. History is off by default. Enabling it stores the last 20 summaries in plain text in `%LOCALAPPDATA%\dev.sentry.inspector\history.sqlite3`. This includes full target paths or public URLs, dates, status and counts. Disabling saves leaves existing entries in place. Clear them from History. Reusing a target fills the form without automatically starting a new scan.
+
+### Build from this trusted checkout
+
+Use PowerShell 7.4+, Node.js 24, Rust stable for Windows x64 and a matching native C/C++ toolchain. The standard Windows setup uses Visual Studio C++ Build Tools with the Windows SDK. Build and validate the Python sidecar above first. Use a trusted toolchain and the checked-in lockfiles.
+
+~~~powershell
+npm --prefix desktop ci
+.\tools\build_desktop.ps1 -Installer
+~~~
+
+The script runs frontend and native tests, builds the embedded Tauri interface, verifies the copied engine hash and writes `dist\Sentry-windows-x64.zip`. With `-Installer` it also uses Tauri's NSIS bundler to produce `dist\Sentry-Setup-x64.exe`. The first installer build may download the packaging tools. There is no separate web server. On a GNU toolchain, use a resource compiler that handles spaces in paths and a linker that preserves Tauri's Common Controls v6 manifest. The sidecar is an independent process. The target suffix is used for Tauri packaging.
+
+The native bridge accepts a folder selection, rule listing, bounded scan requests, cancellation by scan ID and local history actions. It exposes no shell command or general file access to the interface. A report over 32 MiB is rejected. Scan time limits remain cooperative. Installer signing, third-party notices for public redistribution and validation on clean Windows 10 and 11 machines remain open.
+
+### Stopping an inspection
+
+Select **Cancel scan** during startup, analysis, download or advisory lookup. Sentry stops the Windows job containing this scan's launcher, engine and parser, then removes the private temporary directory. An accepted cancellation discards the pending report and skips the history write. Earlier reports remain available. A request that arrives after the engine has finalized its result cannot undo it. Cancellation also cannot retract requests already sent to GitHub or OSV.
+
+Wait for confirmation before closing the window. Unexpected desktop termination closes the job handle but can leave temporary files behind.
+
+### Desktop integration tests
+
+From an interactive Windows session, run `.\tools\test_desktop.ps1` after building the portable ZIP. This offline test extracts a fresh copy, drives the native controls, cancels an inspection while a syntax worker is running, verifies cleanup and rescans synthetic fixtures. It needs Windows accessibility support and a usable WebView2 runtime.
+
+Run `.\tools\test_desktop.ps1 -Installer` with 7-Zip on PATH or provide the absolute path to 7z.exe using `-SevenZip`. It checks the extracted files against the release build and runs the same desktop scenarios. This test leaves installed applications and shortcuts alone. Test installation, upgrade and uninstallation on clean Windows machines before distribution.
+
+If a large scan stops at the time limit, open **Scan limits**, increase **Time (seconds)** and rescan. Files beyond the stop point have unknown coverage.

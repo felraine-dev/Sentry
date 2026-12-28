@@ -2,6 +2,7 @@
 import argparse
 from dataclasses import asdict
 import json
+import sys
 
 from .advisories import check_advisories, preview
 from .filesystem import Rejected
@@ -59,6 +60,7 @@ def print_report(report):
 
 
 def scan_options(inspect):
+    inspect.add_argument("--progress", action="store_true", help="write JSON progress events to stderr")
     inspect.add_argument("--format", choices=("text", "json"), default="text")
     mode = inspect.add_mutually_exclusive_group()
     mode.add_argument("--osv-preview", action="store_true",
@@ -73,7 +75,9 @@ def scan_options(inspect):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="sentry", description="Inspect before you execute.")
     commands = parser.add_subparsers(required=True, dest="action")
-    commands.add_parser("rules").add_argument("operation", choices=["list"])
+    rules = commands.add_parser("rules")
+    rules.add_argument("operation", choices=["list"])
+    rules.add_argument("--format", choices=("text", "json"), default="text")
     local = commands.add_parser("scan", allow_abbrev=False, help="inspect a local directory")
     local.add_argument("path")
     scan_options(local)
@@ -83,18 +87,28 @@ def main(argv=None):
     scan_options(remote)
     args = parser.parse_args(argv)
     if args.action == "rules":
+        if args.format == "json":
+            print(quoted([{k: v for k, v in asdict(rule).items() if k not in ("pattern", "scope")}
+                          for rule in RULES]))
+            return 0
         for rule in RULES:
             print(rule.rule_id, rule.severity, rule.title)
         return 0
+    def event(stage, files):
+        print(quoted(dict(stage=stage, files=files)), file=sys.stderr, flush=True)
+
+    progress = event if args.progress else None
     try:
         limits = Limits(**{key: getattr(args, key) for key in asdict(Limits())})
         if args.action == "github":
-            report = scan_github(args.url, limits)
+            report = scan_github(args.url, limits, progress=progress)
         else:
-            report = scan(args.path, limits)
+            report = scan(args.path, limits, progress=progress)
         if args.osv_preview:
             report["osv_preview"] = preview(report)
         elif args.osv:
+            if progress:
+                progress("advisories", report["coverage"]["files_found"])
             check_advisories(report, args.osv)
     except (OSError, ValueError, OverflowError) as exc:
         reason = str(exc) if isinstance(exc, Rejected) else "invalid_limits_or_inaccessible_root"

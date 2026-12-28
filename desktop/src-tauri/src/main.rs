@@ -1,0 +1,32 @@
+#![cfg_attr(not(test), windows_subsystem = "windows")]
+mod engine;
+mod history;
+mod job;
+
+#[tauri::command]
+async fn choose_folder() -> Option<String> {
+    rfd::AsyncFileDialog::new()
+        .set_title("Choose repository folder")
+        .pick_folder()
+        .await?
+        .path()
+        .to_str()
+        .map(str::to_owned)
+}
+
+fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--scan-host")) {
+        std::process::exit(engine::scan_host());
+    }
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            choose_folder,
+            engine::rules,
+            engine::inspect,
+            engine::cancel_scan,
+            history::history,
+            history::clear_history
+        ])
+        .run(tauri::generate_context!())
+        .expect("Sentry could not start");
+}

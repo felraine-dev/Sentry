@@ -13,5 +13,28 @@ build/
 dist/
 reports/
 
-# Local development notes
+# Local logs, including rotated logs
+*.log
+*.log.*
+*.log-*
+logs/
+log/
+
+# Local development notes and assistant workspaces
 /docs/
+/notes/
+/dev-notes/
+*.local.md
+/.codex/
+/.agents/
+/.claude/
+/.cursor/
+/AGENTS.md
+/CLAUDE.md
+/GEMINI.md
+/.github/copilot-instructions.md
+
+/desktop/node_modules/
+/desktop/src-tauri/target/
+/desktop/src-tauri/binaries/
+/desktop/src-tauri/gen/

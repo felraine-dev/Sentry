@@ -1,0 +1,26 @@
+{
+  "productName": "Sentry",
+  "mainBinaryName": "Sentry",
+  "version": "0.1.0",
+  "identifier": "dev.sentry.inspector",
+  "build": { "frontendDist": "../dist", "beforeBuildCommand": "npm run build" },
+  "app": {
+    "windows": [{ "title": "Sentry", "width": 1180, "height": 800, "minWidth": 920, "minHeight": 650, "center": true }],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "externalBin": ["binaries/sentry-engine"],
+    "resources": { "../node_modules/@fontsource-variable/inter/LICENSE": "Inter-LICENSE.txt" },
+    "icon": ["icons/icon.ico"],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico"
+      }
+    }
+  }
+}

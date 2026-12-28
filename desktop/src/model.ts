@@ -1,0 +1,141 @@
+export type Mode = "scan" | "github";
+export const severity = [
+  "critical",
+  "high",
+  "medium",
+  "low",
+  "informational",
+] as const;
+export type Rule = {
+  rule_id: string;
+  severity: (typeof severity)[number];
+  confidence: string;
+  title: string;
+  category: string;
+  explanation: string;
+  potential_impact: string;
+  recommended_action: string;
+};
+export type Finding = Rule & {
+  id: string;
+  path: string;
+  line_start: number | null;
+  line_end: number | null;
+  evidence: string;
+  source: string;
+  references: string[];
+};
+export type Dependency = {
+  ecosystem: string;
+  name: string;
+  version: string | null;
+  kind: string;
+  status: string;
+  path: string;
+  osv_key?: string;
+};
+export type Report = {
+  schema_version: string;
+  status: "partial" | "complete";
+  warning: string;
+  findings: Finding[];
+  dependencies: Dependency[];
+  coverage: {
+    files_found: number;
+    directories_found: number;
+    text_files_analyzed: number;
+    bytes_read: number;
+    skipped_entries: number;
+    duration_ms: number;
+    stopped_reason: string | null;
+  };
+  inventory: {
+    languages: Record<string, number>;
+    files: {
+      path: string;
+      language: string | null;
+      size_bytes: number;
+      roles: string[];
+    }[];
+  };
+  skipped: { path: string; reason: string }[];
+  osv_preview?: string[];
+  osv?: { results: Record<string, { ids?: string[]; status: string }> };
+  source?: { repository: string; archive_sha256: string };
+};
+export type Settings = {
+  maxFiles: number;
+  seconds: number;
+  fileMB: number;
+  downloadMB: number;
+  history: boolean;
+};
+export const defaults: Settings = {
+  maxFiles: 20000,
+  seconds: 30,
+  fileMB: 1,
+  downloadMB: 32,
+  history: false,
+};
+export type Target = { mode: Mode; value: string };
+export type Summary = Target & {
+  date: number;
+  findings: number;
+  files: number;
+  status: string;
+  id: string;
+};
+export const title = (target: Target) =>
+  target.mode === "github"
+    ? target.value
+        .replace(/^https:\/\/github.com\//i, "")
+        .replace(/\.git\/?$/, "")
+    : target.value.split(/[\\/]/).filter(Boolean).pop() || target.value;
+export function valid(target: Target) {
+  return target.mode === "github"
+    ? /^https:\/\/github\.com\/[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9._-]{1,104}\/?$/i.test(
+        target.value,
+      )
+    : /^[a-z]:[\\/]/i.test(target.value) &&
+        !target.value.split(/[\\/]/).includes("..") &&
+        !/["\x00-\x1f]/.test(target.value);
+}
+export function filtered<T extends Rule>(
+  items: T[],
+  query: string,
+  level: string,
+) {
+  const q = query.trim().toLowerCase();
+  return items
+    .filter(
+      (item) =>
+        (!level || item.severity === level) &&
+        [
+          item.rule_id,
+          item.title,
+          item.category,
+          "path" in item ? String(item.path) : "",
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(q),
+    )
+    .sort(
+      (a, b) => severity.indexOf(a.severity) - severity.indexOf(b.severity),
+    );
+}
+export const safeText = (value: string) =>
+  value.replace(
+    /[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g,
+    (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
+  );
+export const readable = (s: string) => s.replaceAll("_", " ");
+export function count(n: number, label: string) {
+  return n.toLocaleString() + " " + label + (n === 1 ? "" : "s");
+}
+export function bytes(n: number) {
+  if (n < 1024) return n + " B";
+  return n < 1048576
+    ? (n / 1024).toFixed(1) + " KB"
+    : (n / 1048576).toFixed(1) + " MB";
+}
