@@ -3,6 +3,7 @@
 # repository. No OSV queries. Requires an interactive Windows desktop.
 param(
     [switch]$Installer,
+    [switch]$Scale,
     [string]$SevenZip = '7z.exe',
     [ValidatePattern('^[a-zA-Z0-9-]{1,39}/[a-zA-Z0-9_.-]{1,100}$')]
     [string]$GitHubSample
@@ -74,7 +75,7 @@ function Wait-SentryControl([string]$Name, [string]$Type = '', [int]$Seconds = 1
         if ($item -and $item.Current.IsEnabled) { return $item }
         Start-Sleep -Milliseconds 100
     }
-    if ($Seconds -gt 15) { throw "Expected '$Name' during the GitHub test" }
+    if ($Seconds -gt 15) { throw "Expected '$Name' during the extended desktop test" }
     $visible = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
         [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
     throw "Expected desktop control '$Name' was unavailable. Test window showed $($visible -join ' ')"
@@ -236,6 +237,17 @@ try {
     [IO.File]::WriteAllText("$small\sample.txt", "hello " + [char]0x202e + " example")
     [IO.File]::WriteAllText("$small\requirements.txt", 'sentry-example==1.2.3')
     [IO.File]::WriteAllText("$partial\large.txt", ('a' * 1048577))
+    # Generate before starting the WebView so the UI test can keep polling
+    # accessibility controls without pausing for a large filesystem write.
+    $many = Join-Path $run 'paged fixture'
+    $number = if ($Scale) { 100000 } else { 201 }
+    for ($i=0; $i -lt $number; $i++) {
+        if ($i % 1000 -eq 0) {
+            $batch = [IO.Directory]::CreateDirectory("$many\batch-$i").FullName
+        }
+        [IO.File]::WriteAllText("$batch\entry-$i.txt", 'demo')
+    }
+    Write-Output "Created $number synthetic files"
     $before = (Get-FileHash -LiteralPath "$small\sample.txt").Hash
     $process = Start-Process -FilePath "$app\Sentry.exe" -WorkingDirectory $app -PassThru -WindowStyle Hidden -Environment @{
         TMP = $temp
@@ -351,9 +363,34 @@ try {
     Assert-FixtureCleanup
     Write-Output 'PASS File limit, target retention and bounded rescan'
 
+    Invoke-SentryButton 'New scan'
+    foreach ($choice in @(@('Large repository',500000),@('Standard',20000),@('Deep',100000))) {
+        Select-SentryTab $choice[0]
+        Start-Sleep -Milliseconds 250
+        $field = Wait-SentryControl 'File count*' 'Spinner'
+        $value = $field.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).Current.Value
+        if ($value -ne $choice[1]) { throw "Incorrect file budget for $($choice[0])" }
+    }
+    Write-Output 'PASS Large repository, Standard and Deep profile controls'
+    $elapsed = [Diagnostics.Stopwatch]::StartNew()
+    Start-FixtureScan $many
+    $null = Wait-SentryControl "Inventory $number" 'Button' -Seconds 640
+    $elapsed.Stop()
+    $null = Wait-SentryControl 'Scan complete'
+    Select-SentryTab "Inventory $number"
+    Invoke-SentryButton 'Next'
+    $null = Wait-SentryControl 'Previous' 'Button'
+    $search = Wait-SentryControl 'Search rows' 'Edit'
+    $needle = "entry-$($number - 1).txt"
+    $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($needle)
+    $null = Wait-SentryControl '1*1 matching rows'
+    $null = Wait-SentryControl "*/$needle"
+    Assert-FixtureCleanup
+    Write-Output "PASS Deep scan of $number files in $($elapsed.ElapsedMilliseconds) ms, paging and search"
+
     if ($GitHubSample) {
         Invoke-SentryButton 'New scan'
-        Set-FixtureFileCount 20000
+        Select-SentryTab 'Standard'
         Select-SentryTab 'GitHub URL'
         $box = Wait-SentryControl 'Public GitHub URL' 'Edit'
         $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("https://github.com/$GitHubSample")
