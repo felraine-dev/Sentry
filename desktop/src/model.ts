@@ -42,8 +42,15 @@ export type Report = {
   warning: string;
   findings: Finding[];
   dependencies: Dependency[];
+  limits?: {
+    max_files: number;
+    max_entries: number;
+    max_seconds: number;
+    max_file_bytes: number;
+  };
   coverage: {
     files_found: number;
+    snapshot_files?: number;
     directories_found: number;
     text_files_analyzed: number;
     bytes_read: number;
@@ -62,9 +69,18 @@ export type Report = {
   };
   skipped: { path: string; reason: string }[];
   osv_preview?: string[];
-  osv?: { results: Record<string, { ids?: string[]; status: string }> };
-  source?: { repository: string; archive_sha256: string };
+  osv?: {
+    results: Record<string, { ids?: string[]; status: string }>;
+    omitted_findings?: number;
+  };
+  source?: {
+    repository: string;
+    archive_sha256: string;
+    download_bytes?: number;
+    download_ms?: number;
+  };
 };
+export const maxFileCount = 50000;
 export type Settings = {
   maxFiles: number;
   seconds: number;

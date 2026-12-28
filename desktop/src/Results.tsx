@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ExportReport } from "./ExportReport";
+import { Coverage } from "./Coverage";
 import {
   Search,
   ShieldAlert,
@@ -211,12 +212,14 @@ export function Results({
   target,
   report,
   onLookup,
+  onAdjustLimits,
   canScan,
 }: {
   id: number;
   target: Target;
   report: Report;
   onLookup: (keys: string[]) => void;
+  onAdjustLimits?: () => void;
   canScan: boolean;
 }) {
   const [tab, set] = useState<Section>("Findings"),
@@ -248,15 +251,18 @@ export function Results({
         <ShieldAlert />
         {report.warning}
       </div>
-      {c.stopped_reason && (
-        <div className="notice">
-          Traversal stopped early · {readable(c.stopped_reason)}
-        </div>
-      )}
+      <Coverage report={report} onAdjust={onAdjustLimits} />
       {report.source && (
         <details className="snapshot">
           <summary>GitHub snapshot details</summary>
           <p>Default branch · {safeText(report.source.repository)}</p>
+          {report.source.download_bytes != null && (
+            <p>
+              {bytes(report.source.download_bytes)} downloaded
+              {report.source.download_ms != null &&
+                " in " + (report.source.download_ms / 1000).toFixed(2) + "s"}
+            </p>
+          )}
           <code>SHA-256 {safeText(report.source.archive_sha256)}</code>
         </details>
       )}

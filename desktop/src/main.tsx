@@ -28,6 +28,7 @@ import { Hero } from "./Hero";
 import { Results, Catalog } from "./Results";
 import {
   defaults,
+  maxFileCount,
   count,
   progressDetail,
   safeText,
@@ -59,7 +60,7 @@ const navigation = {
 };
 type Page = keyof typeof navigation;
 const fields = [
-  ["maxFiles", "File count", 30000],
+  ["maxFiles", "File count", maxFileCount],
   ["fileMB", "File size (MiB)", 8],
   ["seconds", "Analysis time (s)", 300],
   ["downloadMB", "Download (MiB)", 64],
@@ -652,6 +653,11 @@ function App() {
             result && (
               <Results
                 {...result}
+                onAdjustLimits={() => {
+                  setTarget(result.target);
+                  expand(true);
+                  navigate("New scan");
+                }}
                 onLookup={(keys) => start(result.target, keys)}
                 canScan={inRange}
               />

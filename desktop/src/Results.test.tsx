@@ -36,7 +36,7 @@ const finding: Finding = {
   potential_impact: "Example",
   source: "test",
 };
-function render(findings: Finding[]) {
+function render(findings: Finding[], customize?: (report: Report) => void) {
   const report: Report = {
     schema_version: "1.1",
     status: "partial",
@@ -55,11 +55,13 @@ function render(findings: Finding[]) {
       duration_ms: 5,
     },
   };
+  customize?.(report);
   return renderToStaticMarkup(
     <Results
       id={7}
       report={report}
       target={{ mode: "scan", value: "C:/example" }}
+      onAdjustLimits={() => {}}
       onLookup={() => {
         throw new Error("unexpected lookup");
       }}
@@ -97,4 +99,46 @@ test("empty partial results retain the warning and coverage reason", () => {
     "No findings recorded",
   ])
     expect(output).toContain(message);
+});
+
+test("file stops distinguish known snapshot totals from unknown local remainders", () => {
+  expect(render([])).toContain("remaining count is unknown");
+  const output = render([], (report) => {
+    report.coverage.snapshot_files = 25;
+    report.skipped = [{ path: "test", reason: "file_limit" }];
+  });
+  expect(output).toContain("1 of 25 files inventoried");
+  expect(output).toContain("Increase File count to at least 25");
+  expect(output).toContain("Adjust scan limits");
+  expect(output).not.toContain("other skip");
+  const large = render([], (report) => {
+    report.coverage.snapshot_files = 50001;
+  });
+  expect(large).toContain("smaller local folders");
+  expect(large).not.toContain("Increase File count");
+});
+
+test("binary exclusions, size limits and parser failures stay distinct", () => {
+  const output = render([], (report) => {
+    report.coverage.stopped_reason = null;
+    report.skipped = [
+      "binary",
+      "file_size_limit",
+      "syntax_node_limit",
+      "line_limit",
+    ].map((reason, i) => ({ path: String(i), reason }));
+    report.osv = {
+      results: { sample: { status: "lookup_failed" } },
+      omitted_findings: 2,
+    };
+  });
+  expect(output).toContain("1 binary file excluded");
+  expect(output).toContain("1 file over the file size limit");
+  expect(output).toContain("2 files with incomplete text checks");
+  expect(output).toContain("1 OSV lookup failed");
+  expect(output).toContain("2 advisory findings omitted");
+  const coverage = output
+    .split('aria-label="Coverage details"')[1]
+    .split("</section>")[0];
+  expect(coverage).not.toContain("<strong>");
 });
