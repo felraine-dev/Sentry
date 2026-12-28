@@ -42,8 +42,9 @@ class StopScan(Exception):
 
 
 class _Scan:
-    def __init__(self, limits, *, start=None):
+    def __init__(self, limits, *, start=None, progress=None):
         self.limits = limits
+        self.progress = progress
         self.start = monotonic() if start is None else start
         self.syntax = SyntaxWorker(self.start + limits.max_seconds)
         self.files = []
@@ -93,6 +94,8 @@ class _Scan:
             raise StopScan("file_limit")
         item = classify(self.current, size)
         self.files.append(item)
+        if self.progress and (len(self.files) == 1 or len(self.files) % 25 == 0):
+            self.progress("inspecting", len(self.files))
         if "executable" in item["roles"]:
             rule = BY_ID["BIN001"]
             self.emit(rule, None, rule.evidence)
@@ -231,11 +234,11 @@ class _Scan:
                     dependencies=self.dependencies, inventory=inventory, skipped=self.skipped, findings=self.findings)
 
 
-def scan(path, limits=Limits()):
-    scanner = _Scan(limits)
+def scan(path, limits=Limits(), *, progress=None):
+    scanner = _Scan(limits, progress=progress)
     return scanner.run(scanner.local, path)
 
 
-def scan_snapshot(stream, limits, *, start=None):
-    scanner = _Scan(limits, start=start)
+def scan_snapshot(stream, limits, *, start=None, progress=None):
+    scanner = _Scan(limits, start=start, progress=progress)
     return scanner.run(scanner.snapshot, stream)

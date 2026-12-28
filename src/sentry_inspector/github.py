@@ -136,14 +136,18 @@ def download(repo, stream, limits, deadline):
         return copy_zip(response, stream, limits.max_download_bytes, deadline)
 
 
-def scan_github(url, limits=Limits()):
+def scan_github(url, limits=Limits(), *, progress=None):
     repo = repository(url)
     start = monotonic()
     try:
         with tempfile.TemporaryDirectory(prefix="sentry-") as private:
             with tempfile.TemporaryFile(mode="w+b", dir=private) as stream:
+                if progress:
+                    progress("downloading", 0)
                 size, digest = download(repo, stream, limits, start + limits.max_seconds)
-                result = scan_snapshot(stream, limits, start=start)
+                if progress:
+                    progress("validating", 0)
+                result = scan_snapshot(stream, limits, start=start, progress=progress)
     except TimeoutError:
         raise Rejected("download_timeout") from None
     except (OSError, HTTPException):

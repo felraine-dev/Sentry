@@ -224,7 +224,7 @@ def test_anonymous_request_and_error_mapping(monkeypatch, status, reason, tmp_pa
 def test_cancel_during_analysis_cleans_snapshot(tmp_path, monkeypatch):
     mock_requests(monkeypatch, Response(status=302, Location=TARGET), Response(sample()))
 
-    def interrupt(stream, limits, start):
+    def interrupt(stream, limits, start, progress=None):
         assert not stream.closed
         raise KeyboardInterrupt
 
