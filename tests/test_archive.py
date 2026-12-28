@@ -222,3 +222,43 @@ def test_skips_do_not_bypass_archive_policy():
         scan_snapshot(buf, Limits(max_file_bytes=1))
     with pytest.raises(Rejected, match="entry_limit"):
         scan_snapshot(fixture(("root/a", ""), ("root/b", ""), ("root/c", "")), Limits(max_entries=1))
+
+
+def zip64_sample():
+    buf = BytesIO()
+    with ZipFile(buf, "w") as z:
+        with z.open("root/data", "w", force_zip64=True) as output:
+            output.write(b"abc")
+    raw = buf.getvalue()
+    end = len(raw) - 22
+    size, offset = struct.unpack_from("<II", raw, end + 12)
+    record = struct.pack("<4sQ2H2I4Q", b"PK\x06\x06", 44, 45, 45, 0, 0, 1, 1, size, offset)
+    locator = struct.pack("<4sIQI", b"PK\x06\x07", 0, end, 1)
+    return bytearray(raw[:end] + record + locator + raw[end:])
+
+
+def test_single_volume_zip64_and_local_size_fields():
+    raw = zip64_sample()
+    result = scan_snapshot(BytesIO(raw), Limits())
+    assert result["coverage"]["bytes_read"] == 3
+    raw[30 + len("root/data") + 4] += 1
+    with pytest.raises(Rejected, match="invalid_zip"):
+        index(BytesIO(raw))
+
+
+@pytest.mark.parametrize("offset", [0, 4, 16, 20, 24, 32, 40, 48, 56, 60, 64, 72])
+def test_invalid_zip64_records_rejected_before_analysis(offset):
+    raw = zip64_sample()
+    raw[len(raw) - 98 + offset] ^= 1
+    with pytest.raises(Rejected):
+        index(BytesIO(raw))
+
+
+def test_zip64_forged_counts_and_index_limits():
+    raw = zip64_sample()
+    struct.pack_into("<HH", raw, len(raw) - 14, 65535, 65535)
+    struct.pack_into("<QQ", raw, len(raw) - 98 + 24, 2**40, 2**40)
+    with pytest.raises(Rejected, match="entry_limit"):
+        index(BytesIO(raw))
+    with pytest.raises(Rejected, match="archive_index_limit"):
+        index(BytesIO(zip64_sample()), max_index_bytes=10)

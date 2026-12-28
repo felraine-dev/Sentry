@@ -207,7 +207,7 @@ class _Scan:
             self.walk(directory, info)
 
     def snapshot(self, stream):
-        members, self.directories = index_archive(stream, self.limits, self.check_time)
+        members, self.directories = index_archive(stream, self.limits, self.check_time, self.progress)
         self.snapshot_files = len(members)
         self.entries = self.directories + len(members)
         for member in members:

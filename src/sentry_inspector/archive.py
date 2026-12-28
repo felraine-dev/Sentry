@@ -9,18 +9,41 @@ import zlib
 
 from .filesystem import Rejected
 
-# Standard single-volume ZIP only. Bound the index before ZipFile allocates entries.
+# Bound the single-volume index before ZipFile allocates entries.
 END = struct.Struct("<4s4H2IH")
+LOCATOR = struct.Struct("<4sIQI")
+END64 = struct.Struct("<4sQ2H2I4Q")
 LOCAL = struct.Struct("<4s5H3I2H")
 MAX_INDEX = 128 * 1024 * 1024
 CHUNK = 65536
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Member:
     path: str
     info: ZipInfo
     offset: int | None
+
+
+def index_bounds(stream, end, count, size, offset):
+    """Accept only a contiguous fixed-size ZIP64 end record and locator."""
+    if end >= LOCATOR.size:
+        stream.seek(end - LOCATOR.size)
+        sig, disk, at, disks = LOCATOR.unpack(stream.read(LOCATOR.size))
+        if sig == b"PK\x06\x07":
+            if disk or disks != 1 or at + END64.size + LOCATOR.size != end:
+                raise Rejected("invalid_zip")
+            stream.seek(at)
+            sig, length, _, _, disk, first, here, total, length64, start64 = END64.unpack(
+                stream.read(END64.size))
+            if (sig != b"PK\x06\x06" or length != 44 or disk or first or here != total
+                    or count not in (total, 0xffff) or size not in (length64, 0xffffffff)
+                    or offset not in (start64, 0xffffffff) or start64 + length64 != at):
+                raise Rejected("invalid_zip")
+            return total, length64, start64
+    if offset + size != end:
+        raise Rejected("invalid_zip")
+    return count, size, offset
 
 
 def preflight(stream, limits, check):
@@ -34,17 +57,15 @@ def preflight(stream, limits, check):
     if pos < 0 or pos + END.size > len(tail):
         raise Rejected("invalid_zip")
     _, disk, first, count, total, size, offset, comment = END.unpack_from(tail, pos)
-    if (disk or first or count != total or not count or total == 65535
-            or offset + size != start + pos or pos + END.size + comment != len(tail)):
+    if disk or first or count != total or pos + END.size + comment != len(tail):
         raise Rejected("invalid_zip")
-    if count > limits.max_entries + 1:
+    count, size, offset = index_bounds(stream, start + pos, count, size, offset)
+    if not count:
+        raise Rejected("invalid_zip")
+    if count > min(750_000, limits.max_entries) + 1:
         raise Rejected("entry_limit")
     if size > min(MAX_INDEX, limits.max_index_bytes):
         raise Rejected("archive_index_limit")
-    if start + pos >= 20:
-        stream.seek(start + pos - 20)
-        if stream.read(4) == b"PK\x06\x07":
-            raise Rejected("unsupported_zip")
     # Count real central records too. The end record alone can understate the count.
     stream.seek(offset)
     for _ in range(count):
@@ -90,6 +111,31 @@ def validate_type(info):
         raise Rejected("invalid_zip")
 
 
+def local_sizes(stream, fields):
+    compressed, size = fields[7:9]
+    if 0xffffffff not in (size, compressed):
+        return compressed, size
+    stream.seek(fields[9], 1)
+    extra = stream.read(fields[10])
+    pos = 0
+    sizes = None
+    while pos < len(extra):
+        tag, length = struct.unpack_from("<HH", extra, pos)
+        pos += 4
+        if pos + length > len(extra):
+            raise Rejected("invalid_zip")
+        if tag == 1:
+            if sizes is not None or length != 8 * (size, compressed).count(0xffffffff):
+                raise Rejected("invalid_zip")
+            sizes = iter(struct.unpack_from("<" + "Q" * (length // 8), extra, pos))
+        pos += length
+    if sizes is None:
+        raise Rejected("invalid_zip")
+    size = next(sizes) if size == 0xffffffff else size
+    compressed = next(sizes) if compressed == 0xffffffff else compressed
+    return compressed, size
+
+
 def data_offset(stream, archive, info, index_start):
     # ZipFile checks local vs central names, overlapping data and extra fields.
     with archive.open(info):
@@ -98,15 +144,16 @@ def data_offset(stream, archive, info, index_start):
     fields = LOCAL.unpack(stream.read(LOCAL.size))
     if fields[2:4] != (info.flag_bits, info.compress_type):
         raise Rejected("invalid_zip")
-    if not info.flag_bits & 8 and fields[6:9] != (info.CRC, info.compress_size, info.file_size):
-        raise Rejected("invalid_zip")
     offset = stream.tell() + fields[9] + fields[10]
+    if not info.flag_bits & 8 and (
+            fields[6] != info.CRC or local_sizes(stream, fields) != (info.compress_size, info.file_size)):
+        raise Rejected("invalid_zip")
     if offset + info.compress_size > index_start:
         raise Rejected("invalid_zip")
     return offset
 
 
-def index_archive(stream, limits, check):
+def index_archive(stream, limits, check, progress=None):
     """Validate the entire bounded index, including entries past the analysis cap."""
     count, index_start = preflight(stream, limits, check)
     members, seen, explicit = [], {}, set()
@@ -116,8 +163,10 @@ def index_archive(stream, limits, check):
         with ZipFile(stream) as archive:
             if len(archive.infolist()) != count:
                 raise Rejected("invalid_zip")
-            for info in archive.infolist():
+            for number, info in enumerate(archive.infolist(), 1):
                 check()
+                if progress and number % 5000 == 0:
+                    progress("indexing", number)
                 validate_type(info)
                 parts = parts_for(info, limits)
                 root = root or parts[0]
@@ -134,7 +183,7 @@ def index_archive(stream, limits, check):
                     label = (prefix, i < len(parts) or info.is_dir())
                     if seen.setdefault(key, label) != label:
                         raise Rejected("archive_path_collision")
-                    if len(seen) > limits.max_entries:
+                    if len(seen) > min(750_000, limits.max_entries):
                         raise Rejected("entry_limit")
                 # Even files that will be skipped count against the complete
                 # archive expansion budget and undergo all metadata checks.
