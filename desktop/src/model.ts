@@ -37,6 +37,7 @@ export type Dependency = {
   osv_key?: string;
 };
 export type Report = {
+  profile?: Profile;
   schema_version: string;
   status: "partial" | "complete";
   warning: string;
@@ -82,8 +83,46 @@ export type Report = {
     download_ms?: number;
   };
 };
-export const maxFileCount = 50000;
+export const maxFileCount = 500000;
+export const profiles = {
+  standard: {
+    maxFiles: 20000,
+    fileMB: 1,
+    seconds: 60,
+    downloadMB: 32,
+    downloadSeconds: 60,
+  },
+  deep: {
+    maxFiles: 100000,
+    fileMB: 4,
+    seconds: 600,
+    downloadMB: 256,
+    downloadSeconds: 300,
+  },
+  large: {
+    maxFiles: maxFileCount,
+    fileMB: 8,
+    seconds: 1800,
+    downloadMB: 1024,
+    downloadSeconds: 900,
+  },
+};
+export type Profile = keyof typeof profiles;
+export const profileNames: Record<Profile, string> = {
+  standard: "Standard",
+  deep: "Deep",
+  large: "Large repository",
+};
+export const fields = [
+  ["maxFiles", "File count", maxFileCount],
+  ["fileMB", "File size (MiB)", 8],
+  ["seconds", "Analysis time (s)", 1800],
+  ["downloadMB", "Download (MiB)", 1024],
+  ["downloadSeconds", "Download time (s)", 900],
+] as const;
 export type Settings = {
+  profile: Profile;
+  excludeGenerated: boolean;
   maxFiles: number;
   seconds: number;
   fileMB: number;
@@ -92,13 +131,37 @@ export type Settings = {
   history: boolean;
 };
 export const defaults: Settings = {
-  maxFiles: 20000,
-  seconds: 30,
-  fileMB: 1,
-  downloadMB: 32,
-  downloadSeconds: 60,
+  ...profiles.standard,
+  profile: "standard",
+  excludeGenerated: false,
   history: false,
 };
+export function selectProfile(settings: Settings, profile: Profile): Settings {
+  return { ...settings, ...profiles[profile], profile };
+}
+export function limitsValid(settings: Settings) {
+  return fields.every(
+    ([key, , max]) =>
+      Number.isInteger(settings[key]) &&
+      settings[key] >= 1 &&
+      settings[key] <= max,
+  );
+}
+export function restorePreferences(raw: string | null): Settings {
+  try {
+    const saved = JSON.parse(raw || "null");
+    if (!saved || typeof saved.history !== "boolean") return defaults;
+    const settings = { ...defaults, ...saved };
+    if (
+      typeof settings.profile === "string" &&
+      Object.hasOwn(profiles, settings.profile) &&
+      typeof settings.excludeGenerated === "boolean" &&
+      limitsValid(settings)
+    )
+      return settings;
+  } catch {}
+  return defaults;
+}
 export type Target = { mode: Mode; value: string };
 export type Summary = Target & {
   date: number;
@@ -214,6 +277,15 @@ export function bytes(n: number) {
 }
 
 export function progressDetail(event: Progress) {
+  if (event.stage === "indexing")
+    return event.files.toLocaleString() + " archive entries checked";
+  if (event.stage === "inspecting" && event.total)
+    return (
+      event.files.toLocaleString() +
+      " of " +
+      count(event.total, "file") +
+      " inventoried"
+    );
   if (event.stage === "inspecting" || event.stage === "advisories")
     return count(event.files, "file") + " found";
   if (event.stage !== "downloading" || !event.received) return "";

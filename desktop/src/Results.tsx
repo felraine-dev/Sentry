@@ -24,6 +24,7 @@ import {
   reviewRows,
   pathHint,
   dependencySummary,
+  profileNames,
   bytes,
   count,
 } from "./model";
@@ -334,6 +335,7 @@ export function Results({
         <ExportReport key={id} id={id} report={report} />
       </div>
       <p>
+        {report.profile && profileNames[report.profile] + " · "}
         {count(c.files_found, "file")} · {count(c.directories_found, "folder")}{" "}
         · {c.text_files_analyzed} analyzed as text · {bytes(c.bytes_read)} read
         · {c.duration_ms} ms

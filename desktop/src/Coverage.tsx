@@ -34,10 +34,8 @@ function stopAdvice({ coverage: c, limits }: Report) {
         "Reached the combined file and folder limit" +
         (limits ? " of " + limits.max_entries.toLocaleString() : "") +
         ". " +
-        (limits && limits.max_files < maxFileCount
-          ? "Raise File count above " +
-            Math.max(20000, limits.max_files).toLocaleString() +
-            " or inspect smaller folders."
+        (limits && limits.max_entries < 750000
+          ? "Choose a larger scan profile or inspect smaller folders."
           : smaller)
       );
     case "time_limit":
@@ -45,7 +43,7 @@ function stopAdvice({ coverage: c, limits }: Report) {
         "Analysis reached its time limit" +
         (limits ? " of " + limits.max_seconds + "s" : "") +
         ". " +
-        (limits && limits.max_seconds >= 300
+        (limits && limits.max_seconds >= 1800
           ? smaller
           : "Increase Analysis time and rescan.")
       );

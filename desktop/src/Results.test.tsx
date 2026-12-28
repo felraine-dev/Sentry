@@ -145,7 +145,7 @@ test("file stops distinguish known snapshot totals from unknown local remainders
   expect(output).toContain("Adjust scan limits");
   expect(output).not.toContain("other skip");
   const large = render([], (report) => {
-    report.coverage.snapshot_files = 50001;
+    report.coverage.snapshot_files = 500001;
   });
   expect(large).toContain("smaller local folders");
   expect(large).not.toContain("Increase File count");

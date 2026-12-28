@@ -25,10 +25,13 @@ import "@fontsource-variable/inter";
 import "./style.css";
 import mark from "../mark.svg";
 import { Hero } from "./Hero";
+import { Profiles } from "./Profiles";
 import { Results, Catalog } from "./Results";
 import {
   defaults,
-  maxFileCount,
+  fields,
+  limitsValid,
+  restorePreferences,
   count,
   progressDetail,
   safeText,
@@ -59,28 +62,12 @@ const navigation = {
   About: CircleHelp,
 };
 type Page = keyof typeof navigation;
-const fields = [
-  ["maxFiles", "File count", maxFileCount],
-  ["fileMB", "File size (MiB)", 8],
-  ["seconds", "Analysis time (s)", 300],
-  ["downloadMB", "Download (MiB)", 64],
-  ["downloadSeconds", "Download time (s)", 300],
-] as const;
 function initial(): Settings {
   try {
-    const saved = JSON.parse(localStorage.getItem("preferences") || "null");
-    if (saved && saved.downloadSeconds === undefined)
-      saved.downloadSeconds = defaults.downloadSeconds;
-    if (
-      typeof saved?.history === "boolean" &&
-      fields.every(
-        ([k, , max]) =>
-          Number.isInteger(saved[k]) && saved[k] >= 1 && saved[k] <= max,
-      )
-    )
-      return saved;
-  } catch {}
-  return defaults;
+    return restorePreferences(localStorage.getItem("preferences"));
+  } catch {
+    return defaults;
+  }
 }
 function Limits({
   settings,
@@ -90,23 +77,41 @@ function Limits({
   change: (s: Settings) => void;
 }) {
   return (
-    <div className="limits">
-      {fields.map(([key, label, max]) => (
-        <label key={key}>
-          {label}
-          <input
-            type="number"
-            min={1}
-            max={max}
-            value={settings[key] || ""}
-            onChange={(e) =>
-              change({ ...settings, [key]: Number(e.target.value) })
-            }
-          />
-          <small>1–{max.toLocaleString()}</small>
-        </label>
-      ))}
-    </div>
+    <>
+      <div className="limits">
+        {fields.map(([key, label, max]) => (
+          <label key={key}>
+            {label}
+            <input
+              type="number"
+              min={1}
+              max={max}
+              value={settings[key] || ""}
+              onChange={(e) =>
+                change({ ...settings, [key]: Number(e.target.value) })
+              }
+            />
+            <small>1–{max.toLocaleString()}</small>
+          </label>
+        ))}
+      </div>
+      <label className="row exclude">
+        <input
+          type="checkbox"
+          checked={settings.excludeGenerated}
+          onChange={(e) =>
+            change({ ...settings, excludeGenerated: e.target.checked })
+          }
+        />
+        <span>
+          Exclude build and dependency folders
+          <small>
+            Skips node_modules, .venv, __pycache__, dist, build, target and
+            vendor. These folders can contain risks.
+          </small>
+        </span>
+      </label>
+    </>
   );
 }
 function Running({
@@ -144,6 +149,7 @@ function Running({
                 waiting: "Waiting for GitHub’s snapshot",
                 downloading: "Downloading snapshot",
                 validating: "Validating archive",
+                indexing: "Checking archive entries",
                 inspecting: "Inspecting files",
                 advisories: "Checking advisories",
               } as Record<string, string>
@@ -159,6 +165,13 @@ function Running({
           aria-label="Snapshot download"
           max={progress.total}
           value={progress.received ?? 0}
+        />
+      )}
+      {progress.stage === "inspecting" && !!progress.total && (
+        <progress
+          aria-label="Snapshot inventory"
+          max={progress.total}
+          value={progress.files}
         />
       )}
       <button
@@ -194,18 +207,10 @@ function App() {
     "Starting",
   );
   const local = target.mode === "scan";
-  const inRange = fields.every(
-    ([k, , max]) =>
-      Number.isInteger(settings[k]) && settings[k] >= 1 && settings[k] <= max,
-  );
+  const inRange = limitsValid(settings);
   function configure(next: Settings) {
     setSettings(next);
-    if (
-      fields.every(
-        ([k, , max]) =>
-          Number.isInteger(next[k]) && next[k] >= 1 && next[k] <= max,
-      )
-    ) {
+    if (limitsValid(next)) {
       try {
         localStorage.setItem("preferences", JSON.stringify(next));
       } catch {
@@ -540,6 +545,11 @@ function App() {
                         : "Use the HTTPS URL of a public GitHub repository."}
                     </p>
                   )}
+                  <Profiles
+                    settings={settings}
+                    change={configure}
+                    local={local}
+                  />
                   <div className="options">
                     <button
                       type="button"
@@ -588,6 +598,7 @@ function App() {
                   Applies to future scans. Large files may be skipped when a
                   limit is reached.
                 </p>
+                <Profiles settings={settings} change={configure} />
                 <Limits settings={settings} change={configure} />
                 {!inRange && (
                   <p className="warning">
