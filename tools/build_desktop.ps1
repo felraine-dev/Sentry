@@ -1,6 +1,7 @@
 # Run with PowerShell 7.4+ from the trusted Sentry checkout after installing
 # the project dependencies and building and validating the Python sidecar.
 #Requires -Version 7.4
+param([switch]$Installer)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = Split-Path -Parent $PSScriptRoot
@@ -35,6 +36,21 @@ try {
     $files += "$out\Inter-LICENSE.txt"
     Compress-Archive -LiteralPath $files -DestinationPath 'dist\Sentry-windows-x64.zip' -Force
     Get-FileHash 'dist\Sentry-windows-x64.zip'
+    if ($Installer) {
+        # Tauri patches bundle metadata into the main binary. Keep the tested
+        # Cargo output untouched and use the configured name for the setup EXE.
+        $config = Get-Content -LiteralPath "$native\tauri.conf.json" -Raw | ConvertFrom-Json
+        Copy-Item -LiteralPath "$out\Sentry.exe" -Destination "$release\$($config.mainBinaryName).exe" -Force
+        Push-Location -LiteralPath 'desktop'
+        try {
+            & .\node_modules\.bin\tauri.cmd bundle --ci --bundles nsis --no-sign
+        } finally {
+            Pop-Location
+        }
+        $setup = "$release\bundle\nsis\$($config.productName)_$($config.version)_x64-setup.exe"
+        Copy-Item -LiteralPath $setup -Destination 'dist\Sentry-Setup-x64.exe' -Force
+        Get-FileHash 'dist\Sentry-Setup-x64.exe'
+    }
 } finally {
     Pop-Location
 }
