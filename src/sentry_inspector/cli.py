@@ -112,7 +112,15 @@ def main(argv=None):
 
 
 def inspect_target(args, stack):
+    snapshot_files = None
+
     def event(stage, files=0, **transfer):
+        nonlocal snapshot_files
+        if stage == "indexed":
+            snapshot_files = files
+            return
+        if stage == "inspecting" and snapshot_files is not None:
+            transfer["total"] = snapshot_files
         print(quoted(dict(stage=stage, files=files, **transfer)), file=sys.stderr, flush=True)
 
     progress = event if args.progress else None

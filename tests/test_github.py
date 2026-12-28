@@ -267,6 +267,7 @@ def test_progress_uses_real_bytes_without_paths(monkeypatch, capsys, known):
     assert events[2]["received"] == len(data)
     assert events[2]["total"] == (len(data) if known else None)
     assert events[2]["elapsed_ms"] >= 0
+    assert events[-1]["total"] == 2
     assert "example" not in out.err and "README" not in out.err
 
 

@@ -242,6 +242,8 @@ class _Scan:
         members, self.directories = index_archive(stream, self.limits, self.check_time, self.progress)
         self.snapshot_files = len(members)
         self.entries = self.directories + len(members)
+        if self.progress and not self.exclude_generated:
+            self.progress("indexed", self.snapshot_files)
         excluded = set()
         for member in members:
             self.current = member.path
