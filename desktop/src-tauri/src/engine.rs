@@ -23,9 +23,13 @@ pub struct Request {
     pub value: String,
     max_files: u32,
     seconds: u32,
+    #[serde(rename = "fileMB")]
     file_mb: u32,
+    #[serde(rename = "downloadMB")]
     download_mb: u32,
     coordinates: Vec<String>,
+    #[serde(default)]
+    history: bool,
 }
 #[derive(Deserialize, Serialize)]
 pub struct Progress {
@@ -157,10 +161,18 @@ pub async fn rules() -> Result<Value, Failure> {
 }
 
 #[tauri::command]
-pub async fn inspect(request: Request, progress: Channel<Progress>) -> Result<Value, Failure> {
+pub async fn inspect(
+    app: tauri::AppHandle,
+    request: Request,
+    progress: Channel<Progress>,
+) -> Result<Value, Failure> {
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = SCAN.try_lock().map_err(|_| "A scan is already running.")?;
-        run(&request.args()?, Some(progress))
+        let report = run(&request.args()?, Some(progress))?;
+        let saved = request.history && crate::history::save(&app, &request, &report);
+        let mut response = serde_json::json!({"saved": saved});
+        response["report"] = report;
+        Ok(response)
     })
     .await
     .map_err(|_| ENGINE)?
@@ -178,6 +190,7 @@ mod tests {
             file_mb: 1,
             download_mb: 32,
             coordinates: vec![],
+            history: false,
         }
     }
     #[test]

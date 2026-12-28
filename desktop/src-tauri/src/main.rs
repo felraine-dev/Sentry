@@ -1,5 +1,6 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 mod engine;
+mod history;
 
 #[tauri::command]
 async fn choose_folder() -> Option<String> {
@@ -17,7 +18,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             choose_folder,
             engine::rules,
-            engine::inspect
+            engine::inspect,
+            history::history,
+            history::clear_history
         ])
         .run(tauri::generate_context!())
         .expect("Sentry could not start");
