@@ -201,10 +201,7 @@ fn scan(
 ) -> Result<(Value, Details), Failure> {
     request.args()?;
     let mut details = Details::new()?;
-    let temp = tempfile::Builder::new()
-        .prefix("sentry-scan-")
-        .tempdir()
-        .map_err(|_| ISOLATION)?;
+    let temp = crate::scan_temp::ScanDir::new().map_err(|_| ISOLATION)?;
     let job = Arc::new(Job::new().map_err(|_| ISOLATION)?);
     let mut slot = SCAN.lock().map_err(|_| ENGINE)?;
     if slot.is_some() {

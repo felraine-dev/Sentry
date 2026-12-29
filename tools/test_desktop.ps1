@@ -84,6 +84,7 @@ $build = (Resolve-Path -LiteralPath "$root\build").Path
 $run = Join-Path $build ("desktop-test-" + [guid]::NewGuid().ToString('N'))
 $app = Join-Path $run 'portable'
 $temp = Join-Path $run 'temp'
+$scanRoot = Join-Path $temp 'dev.sentry.inspector-scans'
 $slow = Join-Path $run 'large fixture'
 $small = Join-Path $run 'tiny & local'
 $partial = Join-Path $run 'partial'
@@ -293,7 +294,7 @@ function Get-FixtureProcess {
 
 function Assert-FixtureCleanup {
     if (Get-FixtureProcess) { throw 'A desktop helper or parser is still running' }
-    if (Get-ChildItem -LiteralPath $temp -Filter 'sentry-scan-*') { throw 'Scan directory left behind' }
+    if (Get-ChildItem -LiteralPath $scanRoot -Filter 'sentry-scan-*' -Force) { throw 'Scan directory left behind' }
 }
 
 function Assert-SentryShutdown {
@@ -398,7 +399,7 @@ try {
         Start-Sleep -Milliseconds 100
     }
     if ($engines.Count -lt 3) { throw 'No live syntax worker observed' }
-    if (!(Get-ChildItem -LiteralPath $temp -Filter 'sentry-scan-*')) { throw 'No isolated scan folder observed' }
+    if (!(Get-ChildItem -LiteralPath $scanRoot -Directory -Filter 'sentry-scan-*')) { throw 'No isolated scan folder observed' }
     Invoke-SentryButton 'Cancel scan'
     $null = Wait-SentryControl 'Scan cancelled.*'
     Assert-FixtureCleanup

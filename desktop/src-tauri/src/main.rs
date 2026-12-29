@@ -5,6 +5,7 @@ mod export;
 mod history;
 mod job;
 mod report;
+mod scan_temp;
 
 const MAX_ENTRIES: u32 = 1_050_000;
 
