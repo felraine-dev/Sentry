@@ -90,7 +90,9 @@ The JSON source object contains the repository, HEAD reference, download byte co
 - Exit 0 indicates completed traversal. Exit 1 indicates partial coverage. Exit 2 indicates invalid input or a fatal root error. Findings do not set the exit code. Invalid CLI syntax goes to argparse's stderr.
 - Read coverage and skipped entries first. Counts include observed regular files even if their content was skipped. Directory counts exclude the root. A skipped directory represents an uncounted subtree. Early stops omit unknown entries. Text coverage requires completion of the applicable checks. A partial file can still generate findings.
 - JSON includes file paths, roles, extensions, language hints, sizes, findings, limits, skips and coverage. Language hints use suffixes. Each finding includes severity, confidence, redacted evidence, an explanation, possible impact and a review action. A null line identifies file-level or parsed manifest evidence.
-- Partial coverage is expected in many repositories. Sentry skips .git directories, links, archives, binary files, invalid UTF-8 and oversized files. No .gitignore exclusions. JSON with duplicate keys is considered invalid. Lines over 16,384 characters get prefix-only matching and a skip record. Relative paths over 1,024 characters are skipped.
+- Partial coverage is expected in many repositories. Sentry skips .git directories, links, archives, binary files, invalid UTF-8 and oversized files. No .gitignore exclusions. JSON with duplicate keys is considered invalid. Relative paths over 1,024 characters are skipped.
+- Credential and bidirectional Unicode checks cover long lines in 16,384-character steps. The scanner checks its deadline between steps and looks ahead up to 260 characters so a token can cross a boundary. Each of these rules reports its first match per physical line.
+- Agent instruction and Markdown comment checks still read at most 16,384 characters per line. The lifecycle script parser skips decoded commands longer than 16,384 characters. Sentry reports partial coverage when these limits apply.
 - The CLI spools inventory and skipped rows to temporary storage as needed. The extension summary groups new suffixes after 10,000 distinct extensions under [other]. The inventory keeps each file's extension. Use scan --help for overrides. Raising limits increases memory, disk and time exposure. The deadline is cooperative.
 
 ## Agent instructions and settings
@@ -210,7 +212,7 @@ The desktop reserves the full **Analysis time** for validation and inspection. A
 
 Raising **File count** manually also reserves room for folders, with a combined budget of at least 1.5 times the file limit, rounded down. Other profile budgets remain in effect. Choose **Adjust scan limits** in a partial result to reopen the target and start a fresh scan. If a project exceeds the largest profile, inspect smaller local folders separately and track coverage.
 
-The coverage summary separates binary files, oversized files and incomplete text checks. The review list can group adjacent matches of the same rule and confidence in a file. Select the group to see each finding ID, line and redacted evidence. Path hints suggest context only. Severity counts and both export formats include all individual findings.
+The coverage summary separates binary files, oversized files, line or script length limits and incomplete syntax checks. The review list can group adjacent matches of the same rule and confidence in a file. Select the group to see each finding ID, line and redacted evidence. Path hints suggest context only. Severity counts and both export formats include all individual findings.
 
 Sentry holds the latest report summary in memory. An unnamed SQLite database stores the inventory and skipped entries, including relative paths, in temporary storage. Its disk budget is 2 GiB per report. The desktop reads 100 rows at a time. Closing Sentry or replacing a report releases its temporary database. During a new scan both databases can exist. Temporary storage is unencrypted.
 
@@ -257,6 +259,8 @@ Run `.\tools\test_desktop.ps1 -Installer` with 7-Zip on PATH or provide the abso
 The desktop tests also exercise a one-file cutoff and an adjusted rescan. To add a live scan, pass -GitHubSample followed by an authorized public owner/repository name. This contacts GitHub. The default suite stays offline.
 
 For an authorized folder-heavy sample, add -GitHubProfile 'Large repository' -MinimumGitHubEntries 750001 to verify the desktop scans beyond the previous combined limit. The test checks the selected profile, inventory counts, early stops and temporary directory cleanup. Download size, timing and repository contents may change.
+
+For a repository expected to contain only supported text files, add -RequireCompleteText to the live test. It fails on any skip, partial status or mismatch between inventoried and analyzed files. The offline desktop test also checks for a Unicode control after 70,000 characters and verifies that the file receives full coverage.
 
 Add -Scale to exercise Deep with 100,000 disposable local text files instead of 201. The synthetic ZIP64 checks below generate small four-byte files. Add --fill-folders to fill the combined budget with explicit folders as well. This tests count boundaries and storage. Real projects can take longer to inspect.
 
