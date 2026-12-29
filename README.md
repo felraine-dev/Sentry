@@ -248,11 +248,21 @@ Select **Cancel scan** during startup, analysis, download or advisory lookup. Se
 
 Wait for confirmation before closing the window. Unexpected desktop termination closes the job handle but can leave temporary files behind.
 
+### Automatic cleanup after an interruption
+
+When the Windows desktop app starts, it checks its private scan area under the current Windows temporary directory in the background. No setting or administrator access is required. Each new scan gets a random folder under `dev.sentry.inspector-scans`. Its `work` subfolder holds temporary scanner files. The separate `owner.v1` marker records the folder name and both Windows directory identities. It contains no repository path, source code or findings.
+
+Windows releases the scan's locks if the desktop exits unexpectedly. A later launch can reclaim the folder only after obtaining exclusive cleanup access and matching the marker to both directories. Other active scans, replaced folders, invalid markers and legacy unmarked folders are left alone. Recovery never follows links or junctions into other locations. It does not touch the selected repository, saved reports, history or standalone CLI folders.
+
+Cleanup is best effort. Each startup examines at most 512 entries in the private scan area and processes up to 8,192 working entries across scans, with a depth limit of 24 directories. A locked file or unsafe entry can leave work pending for a later launch. Use a local Windows temporary path without links or junctions. Cleanup does not guarantee secure erasure.
+
 ### Desktop integration tests
 
 From an interactive Windows session, run `.\tools\test_desktop.ps1` after building the portable ZIP. This offline test extracts a fresh copy, drives the native controls, cancels an inspection while a syntax worker is running, verifies cleanup and rescans synthetic fixtures. It also exercises the native save dialog and checks that text and JSON preserve partial coverage, exclude a synthetic credential and reflect the original scan when files change. It needs Windows accessibility support and a usable WebView2 runtime.
 
 The suite puts the disposable Sentry window in the background before closing it. Windows may select a helper window when the order changes, so the test verifies the app window and its process before requesting a normal close. A passing test requires exit code zero within four seconds and no remaining scan helpers or scan directory. Forced cleanup counts as a test failure.
+
+Add `-CrashRecovery` to simulate two abrupt exits during synthetic scans. The test interrupts only the disposable app copies, then verifies recovery on restart, junction isolation, preservation of unmarked files and normal shutdown. It works with both the portable ZIP and the extracted installer.
 
 Run `.\tools\test_desktop.ps1 -Installer` with 7-Zip on PATH or provide the absolute path to 7z.exe using `-SevenZip`. It checks the extracted files against the release build and runs the same desktop scenarios. This test leaves installed applications and shortcuts alone. Test installation, upgrade and uninstallation on clean Windows machines before distribution.
 
