@@ -284,6 +284,17 @@ def test_zip64_entry_ceiling_includes_only_one_extra_wrapper():
         index(BytesIO(raw), max_entries=2_000_000)
 
 
+def test_long_advisory_json_is_fully_inspected_before_counting_as_text():
+    token = "ghp_" + "a" * 32
+    body = '{"details":"' + "a" * 70000 + ' ' + token + ' \u202e"}'
+    result = scan_snapshot(fixture(("root/advisory.json", body)), Limits())
+    assert result["status"] == "complete"
+    assert result["coverage"]["text_files_analyzed"] == 1
+    assert result["coverage"]["skip_counts"] == {}
+    assert {f["rule_id"] for f in result["findings"]} == {"SEC001", "TXT001"}
+    assert token not in str(result)
+
+
 def test_directory_heavy_archive_entry_limit_is_still_enforced():
     buf = fixture(*[(f"root/records/{n}/data.json", "{}") for n in range(10)])
     with pytest.raises(Rejected, match="entry_limit"):

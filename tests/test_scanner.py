@@ -9,6 +9,7 @@ import pytest
 from sentry_inspector import Limits, scan, scanner
 from sentry_inspector.cli import main
 from sentry_inspector.filesystem import Rejected, linked, validate_name
+from sentry_inspector.rules import MAX_LINE, inspect_text
 
 
 def put(root, path, data):
@@ -130,7 +131,9 @@ def test_hook_after_json_decoding(tmp_path):
     ("bad.json", "[" * 3000, "invalid_json"),
     ("file.py", b"\xff\xfe", "non_utf8"),
     ("foo.bin", b"\0", "binary"),
-    ("long.txt", "a" * 17000, "line_limit"),
+    ("AGENTS.md", "a" * (MAX_LINE + 1), "line_limit"),
+    ("README.md", "<!--" + "a" * MAX_LINE + "-->", "line_limit"),
+    ("package.json", json.dumps({"scripts": {"install": "a" * (MAX_LINE + 1)}}), "line_limit"),
     ("bad.zip", b"invalid archive ../escape", "archive"),
     (".git/hooks/example", "# inert", "git_metadata"),
 ])
@@ -140,6 +143,67 @@ def test_skips(tmp_path, name, body, why):
     assert report["status"] == "partial"
     assert reasons(report) == {why}
     assert report["coverage"]["text_files_analyzed"] == 0
+
+
+@pytest.mark.parametrize("length", [MAX_LINE - 1, MAX_LINE, MAX_LINE + 1, MAX_LINE * 6])
+def test_ordinary_long_lines_have_complete_coverage(tmp_path, length):
+    put(tmp_path, "long.txt", "a" * length)
+    report = scan(tmp_path)
+    assert report["status"] == "complete"
+    assert report["coverage"]["text_files_analyzed"] == 1
+    assert not report["skipped"] and not report["findings"]
+
+
+def test_long_lines_preserve_line_numbers_redaction_and_one_hit_per_rule(tmp_path):
+    value = "synthetic-value-12345"
+    assignment = 'access_token"' + " " * 16 + ":" + " " * 16 + '"' + value + '"'
+    line = " " * (MAX_LINE - 3) + assignment + " " * MAX_LINE + assignment + "\u202e\u202e"
+    put(tmp_path, "long.txt", "first\n" + line + "\nend\u202e")
+    report = scan(tmp_path)
+    assert report["status"] == "complete"
+    assert sorted((f["rule_id"], f["line_start"]) for f in report["findings"]) == [
+        ("SEC001", 2), ("TXT001", 2), ("TXT001", 3)]
+    assert value not in json.dumps(report)
+
+
+@pytest.mark.parametrize("start,count,lead,expected", [
+    (MAX_LINE - 1, 255, " ", True),
+    (MAX_LINE, 30, " ", True),
+    (2 * MAX_LINE + 7, 30, " ", True),
+    (MAX_LINE, 30, "é", False),
+    (MAX_LINE - 40, 256, " ", False),
+    (MAX_LINE - 1, 256, " ", False),
+])
+def test_token_boundaries_are_real_not_window_edges(tmp_path, start, count, lead, expected):
+    token = "ghp_" + "a" * count
+    put(tmp_path, "note.txt", "." * (start - 1) + lead + token)
+    report = scan(tmp_path)
+    assert signals(report) == ({"SEC001"} if expected else set())
+    assert report["status"] == "complete"
+    assert token not in json.dumps(report)
+
+
+def test_long_line_checks_deadline_within_one_line():
+    calls = 0
+
+    def expired():
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            raise TimeoutError
+
+    with pytest.raises(TimeoutError):
+        inspect_text({"extension": ".txt", "path": "note.txt", "language": None},
+                     "a" * (MAX_LINE * 4), None, expired, None, None)
+
+
+def test_invalid_long_json_keeps_parse_failure_and_tail_findings(tmp_path):
+    put(tmp_path, "broken.json", '{"details":"' + "a" * (MAX_LINE * 2) + "\u202e")
+    report = scan(tmp_path)
+    assert report["status"] == "partial"
+    assert report["coverage"]["text_files_analyzed"] == 0
+    assert reasons(report) == {"invalid_json"}
+    assert signals(report) == {"TXT001"}
 
 
 @pytest.mark.parametrize("option,reason", [
