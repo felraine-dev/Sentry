@@ -32,16 +32,18 @@ Choose **Standard**, **Deep**, or **Large repository** on New scan or in Setting
 | Budget | Standard | Deep | Large repository |
 |---|---:|---:|---:|
 | Regular files | 20,000 | 100,000 | 500,000 |
-| Combined files and folders | 30,000 | 150,000 | 750,000 |
+| Combined files and folders | 30,000 | 150,000 | 1,050,000 |
 | Analysis time | 60 s | 600 s | 1,800 s |
 | Per file | 1 MiB | 4 MiB | 8 MiB |
 | Total bytes read | 64 MiB | 512 MiB | 1,536 MiB |
 | GitHub download | 32 MiB | 256 MiB | 1 GiB |
 | Download time | 60 s | 300 s | 900 s |
 | Expanded archive | 64 MiB | 512 MiB | 1,536 MiB |
-| ZIP index | 8 MiB | 32 MiB | 128 MiB |
+| ZIP index | 8 MiB | 32 MiB | 160 MiB |
 
-Each budget applies independently. A repository under the file cap can still exceed the byte, time, entry or finding limits. All profiles retain the default 200-fold compression ratio ceiling, 32 levels of nesting, 2,000 findings and 10,000 dependency entries.
+Each budget applies independently. For example, a repository with 500,000 files and 550,000 folders fits both count limits on Large repository. A single additional folder would exceed the combined limit. The desktop shows the combined limit under the profile buttons and adjusts it when a custom file count needs more room. GitHub scans check the entire ZIP index, including parent folders and files that will be skipped. The index size depends on path lengths and ZIP metadata.
+
+A repository under both count limits can still exceed the byte, time or finding limits. All profiles retain the default 200-fold compression ratio ceiling, 32 levels of nesting, 2,000 findings and 10,000 dependency entries.
 
 Use --profile standard, --profile deep or --profile large with either CLI command. Explicit numeric flags override individual preset values. Without a named profile the CLI uses Standard limits and shares the analysis timer with the download unless you supply --max-download-seconds.
 
@@ -75,7 +77,7 @@ Sentry reads the [GitHub ZIP snapshot](https://docs.github.com/en/rest/repos/con
 | --max-seconds | 60 shared by fetch, validation and analysis unless a separate download budget is set |
 | --max-download-seconds | Optional. When supplied, --max-seconds covers archive validation and analysis |
 
-The ZIP must use stored or DEFLATE entries and one wrapper directory. Sentry accepts single-volume ZIP64 with a fixed-size end record and contiguous locator. Split volumes, encryption, unsafe paths, aliases, links, special files and violations of archive limits reject the snapshot. The hard ceilings are 750,000 entries plus the wrapper directory, a 128 MiB index and 128 levels of nesting. Sentry validates the entire bounded index before inspecting file contents. Oversized files still count toward expansion limits. They are listed and skipped without decompressing them. Nested archives stay opaque.
+The ZIP must use stored or DEFLATE entries and one wrapper directory. Sentry accepts single-volume ZIP64 with a fixed-size end record and contiguous locator. Split volumes, encryption, unsafe paths, aliases, links, special files and violations of archive limits reject the snapshot. The hard ceilings are 1,050,000 entries plus the wrapper directory, a 160 MiB index and 128 levels of nesting. Sentry validates the entire bounded index before inspecting file contents. Oversized files still count toward expansion limits. They are listed and skipped without decompressing them. Nested archives stay opaque.
 
 If the file count limit is reached, the report retains earlier findings and shows partial coverage. After archive validation, coverage.snapshot_files gives the total number of regular files, while coverage.files_found counts those inventoried. Local scans may stop before the total is known. The Skipped list records the stop point once. It cannot enumerate every file beyond that point.
 
@@ -252,10 +254,13 @@ Run `.\tools\test_desktop.ps1 -Installer` with 7-Zip on PATH or provide the abso
 
 The desktop tests also exercise a one-file cutoff and an adjusted rescan. To add a live scan, pass -GitHubSample followed by an authorized public owner/repository name. This contacts GitHub. The default suite stays offline.
 
-Add -Scale to exercise Deep with 100,000 disposable local text files instead of 201. The synthetic ZIP64 checks below generate small four-byte files. They test count boundaries and storage, without predicting performance on source-heavy projects.
+For an authorized folder-heavy sample, add -GitHubProfile 'Large repository' -MinimumGitHubEntries 750001 to verify the desktop scans beyond the previous combined limit. The test checks the selected profile, inventory counts, early stops and temporary directory cleanup. Download size, timing and repository contents may change.
+
+Add -Scale to exercise Deep with 100,000 disposable local text files instead of 201. The synthetic ZIP64 checks below generate small four-byte files. Add --fill-folders to fill the combined budget with explicit folders as well. This tests count boundaries and storage. Real projects can take longer to inspect.
 
 ~~~powershell
 .\.venv\Scripts\python.exe -I -B tools\validate_large.py deep
 .\.venv\Scripts\python.exe -I -B tools\validate_large.py large
+.\.venv\Scripts\python.exe -I -B tools\validate_large.py large --fill-folders
 cargo test --locked --manifest-path desktop\src-tauri\Cargo.toml -- --include-ignored
 ~~~
