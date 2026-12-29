@@ -10,7 +10,8 @@ param(
     [ValidateSet('Standard','Deep','Large repository')]
     [string]$GitHubProfile = 'Standard',
     [ValidateRange(1,1050000)]
-    [int]$MinimumGitHubEntries = 1
+    [int]$MinimumGitHubEntries = 1,
+    [switch]$RequireCompleteText
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
@@ -150,7 +151,13 @@ function Get-SentrySnapshotCounts([string[]]$Labels) {
     }
     $skipped = $Labels -match '^Skipped \d+$'
     if ($skipped.Count -ne 1) { throw 'Expected a skipped entry count' }
-    return "$files files, $folders folders, $analyzed analyzed as text, $($skipped[0])"
+    if ($RequireCompleteText -and ($analyzed -ne $files -or $skipped[0] -ne 'Skipped 0' -or
+        $Labels -notcontains 'Scan complete')) {
+        throw "Expected full text coverage. Analyzed $analyzed of $files files. $($skipped[0])."
+    }
+    $findings = $Labels -match '^Findings \d+$'
+    if ($findings.Count -ne 1) { throw 'Expected a finding count' }
+    return "$files files, $folders folders, $analyzed analyzed as text, $($skipped[0]), $($findings[0])"
 }
 
 function Wait-SentrySnapshot {
@@ -345,7 +352,8 @@ try {
     foreach ($n in 1..100) {
         [IO.File]::WriteAllText("$slow\$n.py", ($text * 2000))
     }
-    [IO.File]::WriteAllText("$small\sample.txt", "hello " + [char]0x202e + " example")
+    # A signal beyond several matching windows must survive the whole desktop pipeline.
+    [IO.File]::WriteAllText("$small\sample.txt", ('x' * 70000) + [char]0x202e + " example")
     [IO.File]::WriteAllText("$small\requirements.txt", 'sentry-example==1.2.3')
     [IO.File]::WriteAllText("$partial\large.txt", ('a' * 1048577))
     # Generate before starting the WebView so the UI test can keep polling
@@ -401,9 +409,10 @@ try {
     $null = Wait-SentryControl 'Scan complete'
     $null = Wait-SentryControl '*Bidirectional control character*'
     $null = Wait-SentryControl '*U+202E*'
+    $null = Wait-SentryControl 'Skipped 0' 'Button'
     if ((Get-FileHash -LiteralPath "$small\sample.txt").Hash -ne $before) { throw 'Fixture changed' }
     Assert-FixtureCleanup
-    Write-Output 'PASS Rescan, evidence, input integrity and cleanup'
+    Write-Output 'PASS Rescan, long-line evidence, complete coverage, input integrity and cleanup'
 
     Select-SentryTab 'Inventory 2'
     $null = Wait-SentryControl 'sample.txt'
