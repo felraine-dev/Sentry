@@ -76,6 +76,28 @@ test("untrusted evidence stays inert and directional controls are visible", () =
   expect(output).not.toContain("<script>");
   expect(output).not.toContain('href="https://example.invalid');
 });
+test("paths and evidence expose invisible separators without creating links or rows", () => {
+  const path = "demo\u2028part\u2029a\u2060b\u206f.txt";
+  const escaped = "demo\\u2028part\\u2029a\\u2060b\\u206f.txt";
+  const review = render([
+    {
+      ...finding,
+      path,
+      evidence: "one\u2028two",
+      references: ["https://example.invalid/\u2060demo"],
+    },
+  ]);
+  const table = renderToStaticMarkup(
+    <Rows headers={["Path"]} rows={[[path]]} />,
+  );
+  for (const output of [review, table]) {
+    expect(output).toContain(escaped);
+    expect(output).not.toContain(path);
+  }
+  expect(review).toContain("one\\u2028two");
+  expect(review).toContain("https://example.invalid/\\u2060demo");
+  expect(review).not.toContain('href="https://example.invalid');
+});
 test("export choices describe scope, privacy and partial coverage", () => {
   const output = render([finding]);
   for (const label of [

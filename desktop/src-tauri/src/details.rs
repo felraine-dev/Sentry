@@ -225,6 +225,35 @@ mod tests {
     }
 
     #[test]
+    fn unusual_paths_stay_inside_one_record_through_storage_and_export() {
+        use crate::report::{invisible, write_report, Format};
+        let path = "dir/'%_\u{2028}part\u{2029}a\u{2060}b\u{206f}\nS\t{}.txt";
+        let file = json!({"path":path,"size_bytes":1,"roles":[]});
+        let skip = json!({"path":path,"reason":"binary"});
+        let summary = json!({"status":"partial","warning":"Review coverage","findings":[],
+            "coverage":{"files_found":1,"skipped_entries":1},"inventory":{"files":[]},"skipped":[]});
+        let input = format!("F\t{file}\nS\t{skip}\n{summary}\n");
+        let mut store = Details::new().unwrap();
+        let received = receive(input.as_bytes(), Some(&mut store)).unwrap();
+        store.finish(&received).unwrap();
+        assert_eq!(store.page("F", 0, "'%_").unwrap(), [file.clone()]);
+        assert!(store.page("S", 0, "%%").unwrap().is_empty());
+        for format in [Format::Json, Format::Text] {
+            let mut out = Vec::new();
+            write_report(&mut out, &received, format, Some(&store)).unwrap();
+            let text = String::from_utf8(out).unwrap();
+            assert!(!text.chars().any(|c| c != '\n' && invisible(c)));
+            assert!(text.contains(r"\u2028part\u2029a\u2060b\u206f"));
+            assert!(!text.contains("\nS\t"));
+            if matches!(format, Format::Json) {
+                let report: Value = serde_json::from_str(&text).unwrap();
+                assert_eq!(report["inventory"]["files"], json!([file]));
+                assert_eq!(report["skipped"], json!([skip]));
+            }
+        }
+    }
+
+    #[test]
     fn skip_pages_include_one_final_stop_record() {
         let mut store = Details::new().unwrap();
         store.skips = 1_050_000;

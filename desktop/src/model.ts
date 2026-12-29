@@ -216,9 +216,10 @@ export function filtered<T extends Rule>(
       (a, b) => severity.indexOf(a.severity) - severity.indexOf(b.severity),
     );
 }
+// Keep displayed report fields aligned with report::invisible in the native exporter.
 export const safeText = (value: string) =>
   value.replace(
-    /[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g,
+    /[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g,
     (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
   );
 export const readable = (s: string) => s.replaceAll("_", " ");
