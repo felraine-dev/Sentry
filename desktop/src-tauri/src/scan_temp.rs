@@ -24,6 +24,7 @@ const MARKER: &str = "owner.v1";
 const WORK: &str = "work";
 const MAX_ITEMS: usize = 8192;
 const MAX_DEPTH: usize = 24;
+const MAX_SLOTS: usize = 512;
 
 fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
@@ -170,13 +171,12 @@ impl Lease {
         Ok(Self { folder, marker })
     }
 
-    fn remove(self, path: &Path) -> io::Result<()> {
+    fn remove(self, path: &Path, budget: &mut usize) -> io::Result<()> {
         // Leave the marker in place on any payload failure for a future retry.
         let work = path.join(WORK);
         match pin_dir(&work, true) {
             Ok(handle) => {
-                let mut budget = MAX_ITEMS;
-                clear(&work, MAX_DEPTH, &mut budget)?;
+                clear(&work, MAX_DEPTH, budget)?;
                 delete_on_close(handle)?;
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),
@@ -194,6 +194,11 @@ fn clear(path: &Path, depth: usize, budget: &mut usize) -> io::Result<()> {
     for entry in fs::read_dir(path)? {
         *budget = budget.checked_sub(1).ok_or_else(invalid)?;
         let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_str().ok_or_else(invalid)?;
+        if name.ends_with([' ', '.']) || name.contains([':', '/', '\\']) {
+            return Err(invalid());
+        }
         let path = entry.path();
         let file = pin(&path, true)?;
         if info(&file)?.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
@@ -217,13 +222,15 @@ impl ScanDir {
 
     fn in_temp(temp: &Path) -> io::Result<Self> {
         let root = Root::open(temp, true)?;
+        // From here on, only the checked, handle-based cleanup may recurse.
         let folder = tempfile::Builder::new()
             .prefix(PREFIX)
             .rand_bytes(RANDOM_LEN)
-            .tempdir_in(&root.path)?;
-        let lease = Lease::acquire(folder.path(), true)?;
+            .tempdir_in(&root.path)?
+            .keep();
+        let lease = Lease::acquire(&folder, true)?;
         let scan = Self {
-            work: folder.keep().join(WORK),
+            work: folder.join(WORK),
             lease: Some(lease),
             _root: root,
         };
@@ -237,7 +244,8 @@ impl ScanDir {
 
     fn remove(&mut self) -> io::Result<()> {
         if let Some(lease) = self.lease.take() {
-            lease.remove(self.work.parent().ok_or_else(invalid)?)?;
+            let mut budget = MAX_ITEMS;
+            lease.remove(self.work.parent().ok_or_else(invalid)?, &mut budget)?;
         }
         Ok(())
     }
@@ -253,9 +261,129 @@ impl Drop for ScanDir {
     }
 }
 
+// Best effort. A busy, invalid or inaccessible scan must not block another
+// scan or prevent the application from opening. Never take paths from a marker.
+pub fn recover() {
+    let _ = sweep(&std::env::temp_dir());
+}
+
+fn sweep(temp: &Path) -> io::Result<usize> {
+    let root = match Root::open(temp, false) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+        other => other?,
+    };
+    let mut removed = 0;
+    let mut budget = MAX_ITEMS;
+    for entry in fs::read_dir(&root.path)?.take(MAX_SLOTS).flatten() {
+        if budget == 0 {
+            break;
+        }
+        let name = entry.file_name();
+        let Some(id) = name.to_str().and_then(|n| n.strip_prefix(PREFIX)) else {
+            continue;
+        };
+        if id.len() != RANDOM_LEN || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            continue;
+        }
+        let path = entry.path();
+        if let Ok(lease) = Lease::acquire(&path, false) {
+            if lease.remove(&path, &mut budget).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    Ok(removed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Simulate the OS releasing the handles on process death, without Drop cleanup.
+    fn abandon(mut scan: ScanDir) -> PathBuf {
+        drop(scan.lease.take());
+        scan.path().parent().unwrap().to_owned()
+    }
+
+    #[test]
+    fn recovery_preserves_active_and_unrelated_folders_and_is_repeatable() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path();
+        assert_eq!(sweep(base).unwrap(), 0);
+        assert!(!base.join(ROOT).exists());
+        let live = ScanDir::in_temp(base).unwrap();
+        fs::write(live.path().join("live"), b"live").unwrap();
+        let fake_name = "sentry-scan-1234567890abcdef";
+        let legacy = base.join(fake_name);
+        let unrelated = base.join(ROOT).join(fake_name);
+        for path in [&legacy, &unrelated] {
+            fs::create_dir(path).unwrap();
+            fs::write(path.join("user.txt"), b"keep").unwrap();
+        }
+        let stale = abandon(ScanDir::in_temp(base).unwrap());
+        let nested = stale.join(WORK).join("private");
+        fs::create_dir(&nested).unwrap();
+        fs::write(nested.join("snapshot.zip"), b"fixture").unwrap();
+        assert_eq!(sweep(base).unwrap(), 1);
+        assert_eq!(sweep(base).unwrap(), 0);
+        assert!(!stale.exists());
+        assert_eq!(fs::read(live.path().join("live")).unwrap(), b"live");
+        for path in [&legacy, &unrelated] {
+            assert_eq!(fs::read(path.join("user.txt")).unwrap(), b"keep");
+        }
+        live.close().unwrap();
+    }
+
+    #[test]
+    fn duplicate_replaced_and_malformed_markers_cannot_authorize_removal() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path();
+        let old = abandon(ScanDir::in_temp(base).unwrap());
+        let renamed = base.join(ROOT).join("sentry-scan-0000000000000000");
+        fs::rename(&old, &renamed).unwrap();
+        fs::create_dir_all(old.join(WORK)).unwrap();
+        fs::copy(renamed.join(MARKER), old.join(MARKER)).unwrap();
+        let bad = abandon(ScanDir::in_temp(base).unwrap());
+        fs::write(bad.join(MARKER), b"../untrusted").unwrap();
+        assert_eq!(sweep(base).unwrap(), 0);
+        for folder in [old, renamed, bad] {
+            assert!(folder.join(WORK).exists());
+        }
+    }
+
+    #[test]
+    fn failed_cleanup_retries_after_a_lock_is_released() {
+        let temp = tempfile::tempdir().unwrap();
+        let scan = ScanDir::in_temp(temp.path()).unwrap();
+        let folder = scan.path().parent().unwrap().to_owned();
+        let held = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .share_mode(0)
+            .open(scan.path().join("busy"))
+            .unwrap();
+        assert!(scan.close().is_err());
+        assert!(folder.join(MARKER).exists());
+        assert_eq!(sweep(temp.path()).unwrap(), 0);
+        drop(held);
+        assert_eq!(sweep(temp.path()).unwrap(), 1);
+        assert!(!folder.exists());
+    }
+
+    #[test]
+    fn hard_links_are_left_alone_and_do_not_block_other_scans() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path();
+        let outside = base.join("outside");
+        fs::write(&outside, b"keep").unwrap();
+        let blocked = abandon(ScanDir::in_temp(base).unwrap());
+        let link = blocked.join(WORK).join("linked");
+        fs::hard_link(&outside, &link).unwrap();
+        let stale = abandon(ScanDir::in_temp(base).unwrap());
+        assert_eq!(sweep(base).unwrap(), 1);
+        assert!(link.exists() && !stale.exists());
+        assert_eq!(fs::read(outside).unwrap(), b"keep");
+    }
 
     #[test]
     fn normal_return_and_early_exit_release_the_whole_scan() {

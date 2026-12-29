@@ -25,6 +25,10 @@ fn main() {
         std::process::exit(engine::scan_host());
     }
     tauri::Builder::default()
+        .setup(|_| {
+            tauri::async_runtime::spawn_blocking(scan_temp::recover);
+            Ok(())
+        })
         .manage(export::Reports::default())
         .invoke_handler(tauri::generate_handler![
             choose_folder,
