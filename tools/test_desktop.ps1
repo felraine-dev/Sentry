@@ -6,7 +6,11 @@ param(
     [switch]$Scale,
     [string]$SevenZip = '7z.exe',
     [ValidatePattern('^[a-zA-Z0-9-]{1,39}/[a-zA-Z0-9_.-]{1,100}$')]
-    [string]$GitHubSample
+    [string]$GitHubSample,
+    [ValidateSet('Standard','Deep','Large repository')]
+    [string]$GitHubProfile = 'Standard',
+    [ValidateRange(1,1050000)]
+    [int]$MinimumGitHubEntries = 1
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
@@ -97,6 +101,67 @@ function Invoke-SentryButton([string]$Name) {
 function Select-SentryTab([string]$Name) {
     $button = Wait-SentryControl $Name 'Button'
     $button.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+}
+
+function Get-SentrySnapshotCounts([string[]]$Labels) {
+    # WebView2 can expose each number and each separator as a distinct text node.
+    # Only return numeric totals, never repository content or the raw window text.
+    $summary = $Labels -join ' '
+    if ($summary -notmatch "$GitHubProfile\s*·\s*([\d.,\s]+) files?\s*·\s*([\d.,\s]+) folders?\s*·\s*(\d+)\s*analyzed as text") {
+        throw 'Unexpected scan profile or snapshot coverage summary'
+    }
+    $files = [int]($Matches[1] -replace '\D','')
+    $folders = [int]($Matches[2] -replace '\D','')
+    $analyzed = [int]$Matches[3]
+    if (!$files -or $Labels -notcontains "Inventory $files" -or ($files + $folders) -lt $MinimumGitHubEntries) {
+        throw 'GitHub inventory does not match the expected coverage'
+    }
+    if ($summary -match 'Reached the (combined file and folder|file) limit|Analysis reached its time limit|Inspection stopped early') {
+        throw 'GitHub traversal stopped early'
+    }
+    $skipped = $Labels -match '^Skipped \d+$'
+    if ($skipped.Count -ne 1) { throw 'Expected a skipped entry count' }
+    return "$files files, $folders folders, $analyzed analyzed as text, $($skipped[0])"
+}
+
+function Wait-SentrySnapshot {
+    # Download and analysis have independent timers. Include a desktop startup margin.
+    $seconds = @{'Standard'=150; 'Deep'=930; 'Large repository'=2730}[$GitHubProfile]
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $nextUpdate = 15
+    while ($timer.Elapsed.TotalSeconds -lt $seconds) {
+        Start-Sleep -Milliseconds 750
+        if ($process.HasExited) { throw 'Desktop exited during GitHub scan' }
+        # Read one view of the live WebView. Reacquiring a hidden window by
+        # its main handle after a long background scan can return a stale view.
+        $labels = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
+        if ($labels -contains 'GitHub snapshot details' -and ($labels -match '^Inventory \d+$')) {
+            $timer.Stop()
+            $counts = Get-SentrySnapshotCounts $labels
+            Write-Output "$GitHubProfile in $($timer.ElapsedMilliseconds) ms, $counts"
+            return
+        }
+        if ($labels -contains 'Dismiss') {
+            # Report the failing stage without dumping untrusted window text.
+            foreach ($reason in @('combined file and folder limit','ZIP index','expanded snapshot',
+                'download limit','stopped responding','timed out','invalid or incomplete inventory',
+                'could not validate','memory','temporary disk space','could not connect','scanner stopped')) {
+                if ($labels -like "*$reason*") { throw "GitHub scan failed ($reason)" }
+            }
+            throw 'The desktop displayed an error during the GitHub scan'
+        }
+        if ($timer.Elapsed.TotalSeconds -ge $nextUpdate) {
+            $nextUpdate += 30
+            foreach ($label in $labels) {
+                if ($label -match '^([\d.,\s]+ archive entries checked|[\d.,\s]+ of [\d.,\s]+ files inventoried|[\d.,\s]+ [KMG]iB received)') {
+                    Write-Output "GitHub scan progress $($Matches[1])"
+                    break
+                }
+            }
+        }
+    }
+    throw 'GitHub scan exceeded the profile timeout'
 }
 
 function Wait-ReportDialog {
@@ -390,17 +455,15 @@ try {
 
     if ($GitHubSample) {
         Invoke-SentryButton 'New scan'
-        Select-SentryTab 'Standard'
+        Select-SentryTab $GitHubProfile
         Select-SentryTab 'GitHub URL'
         $box = Wait-SentryControl 'Public GitHub URL' 'Edit'
         $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("https://github.com/$GitHubSample")
         Start-Sleep -Milliseconds 200
         Invoke-SentryButton 'Start scan'
-        $null = Wait-SentryControl 'GitHub snapshot details' -Seconds 100
-        $inventory = Wait-SentryControl 'Inventory *' 'Button' -Seconds 20
-        if ($inventory.Current.Name -notmatch '^Inventory [1-9]') { throw 'Expected a nonempty sample' }
+        Wait-SentrySnapshot
         Assert-FixtureCleanup
-        Write-Output "PASS Public snapshot and cleanup ($($inventory.Current.Name))"
+        Write-Output 'PASS Public snapshot and cleanup'
     }
 } finally {
     if ($process -and !$process.HasExited) {
