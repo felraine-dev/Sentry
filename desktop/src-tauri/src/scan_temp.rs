@@ -128,25 +128,40 @@ impl Root {
 
 struct Lease {
     folder: File,
+    work: File,
     marker: File,
+}
+
+fn identity(dir: &File) -> io::Result<String> {
+    let id = info(dir)?;
+    Ok(format!(
+        "{:08x}:{:08x}{:08x}:{:08x}{:08x}",
+        id.dwVolumeSerialNumber,
+        id.nFileIndexHigh,
+        id.nFileIndexLow,
+        id.ftCreationTime.dwHighDateTime,
+        id.ftCreationTime.dwLowDateTime
+    ))
 }
 
 impl Lease {
     fn acquire(path: &Path, create: bool) -> io::Result<Self> {
         let folder = pin_dir(path, true)?;
-        let id = info(&folder)?;
+        let work_path = path.join(WORK);
+        if create {
+            fs::create_dir(&work_path)?;
+        }
+        let work = pin_dir(&work_path, true)?;
         let name = path
             .file_name()
             .and_then(|n| n.to_str())
             .ok_or_else(invalid)?;
-        // A marker copied to a different directory cannot authorize cleanup.
+        // Bind both directories. A copied marker or replacement work folder
+        // cannot authorize cleanup, even if its name is unchanged.
         let expected = format!(
-            "Sentry scan v1\n{name}\n{:08x}:{:08x}{:08x}:{:08x}{:08x}\n",
-            id.dwVolumeSerialNumber,
-            id.nFileIndexHigh,
-            id.nFileIndexLow,
-            id.ftCreationTime.dwHighDateTime,
-            id.ftCreationTime.dwLowDateTime
+            "Sentry scan v1\n{name}\n{}\n{}\n",
+            identity(&folder)?,
+            identity(&work)?
         );
         let mut marker = OpenOptions::new()
             .access_mode(FILE_GENERIC_READ | DELETE | if create { FILE_GENERIC_WRITE } else { 0 })
@@ -168,20 +183,17 @@ impl Lease {
                 return Err(invalid());
             }
         }
-        Ok(Self { folder, marker })
+        Ok(Self {
+            folder,
+            work,
+            marker,
+        })
     }
 
     fn remove(self, path: &Path, budget: &mut usize) -> io::Result<()> {
         // Leave the marker in place on any payload failure for a future retry.
-        let work = path.join(WORK);
-        match pin_dir(&work, true) {
-            Ok(handle) => {
-                clear(&work, MAX_DEPTH, budget)?;
-                delete_on_close(handle)?;
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-            Err(e) => return Err(e),
-        }
+        clear(&path.join(WORK), MAX_DEPTH, budget)?;
+        delete_on_close(self.work)?;
         delete_on_close(self.marker)?;
         delete_on_close(self.folder)
     }
@@ -229,13 +241,11 @@ impl ScanDir {
             .tempdir_in(&root.path)?
             .keep();
         let lease = Lease::acquire(&folder, true)?;
-        let scan = Self {
+        Ok(Self {
             work: folder.join(WORK),
             lease: Some(lease),
             _root: root,
-        };
-        fs::create_dir(&scan.work)?;
-        Ok(scan)
+        })
     }
 
     pub fn path(&self) -> &Path {
@@ -349,6 +359,38 @@ mod tests {
         for folder in [old, renamed, bad] {
             assert!(folder.join(WORK).exists());
         }
+    }
+
+    #[test]
+    fn replacing_the_work_directory_invalidates_the_marker() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path();
+        let scan = ScanDir::in_temp(base).unwrap();
+        let work = scan.path().to_owned();
+        let original = base.join("original");
+        assert!(fs::rename(&work, &original).is_err());
+        abandon(scan);
+        fs::rename(&work, &original).unwrap();
+        fs::create_dir(&work).unwrap();
+        let sentinel = work.join("keep");
+        fs::write(&sentinel, b"unrelated").unwrap();
+        assert_eq!(sweep(base).unwrap(), 0);
+        assert_eq!(fs::read(sentinel).unwrap(), b"unrelated");
+    }
+
+    #[test]
+    fn recovery_is_bounded_and_retries_without_losing_ownership() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path();
+        let stale = abandon(ScanDir::in_temp(base).unwrap());
+        let file = stale.join(WORK).join("snapshot");
+        fs::write(&file, b"fixture").unwrap();
+        let lease = Lease::acquire(&stale, false).unwrap();
+        let mut exhausted = 0;
+        assert!(lease.remove(&stale, &mut exhausted).is_err());
+        assert!(file.exists());
+        assert_eq!(sweep(base).unwrap(), 1);
+        assert!(!stale.exists());
     }
 
     #[test]
