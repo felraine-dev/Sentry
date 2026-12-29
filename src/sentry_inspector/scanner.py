@@ -129,8 +129,13 @@ class _Scan:
         try:
             self.inspect_content(item, size, read, hard_link)
         finally:
-            item["path"] = redact_path(item["path"])
-            ext = item["extension"] = redact_path(item["extension"])
+            item["path"] = redact_path(self.current)
+            # A dotted credential can become a suffix without its matching
+            # assignment prefix. Only display a suffix still present after redaction.
+            ext = item["extension"]
+            if item["path"] != self.current and not item["path"].lower().endswith(ext):
+                ext = "[credential redacted]"
+            ext = item["extension"] = redact_path(ext)
             # Keep adversarial unique suffixes from dominating the summary.
             if len(self.extensions) >= 10_000 and ext not in self.extensions:
                 ext = "[other]"
