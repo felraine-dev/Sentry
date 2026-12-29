@@ -140,11 +140,33 @@ The scanner starts one trusted Python parser worker on demand per scan. Only the
 ~~~powershell
 .\.venv\Scripts\python.exe -I -m pytest -q -rs
 .\.venv\Scripts\python.exe -I tests\measure.py
+.\.venv\Scripts\python.exe -I -B tests\measure.py --extended --repeat 5
 ~~~
 
 Only run these development commands from a trusted Sentry checkout. Tests generate disposable fixtures, including hard links and junctions. No target project is imported. The OSV tests use synthetic responses and do not contact the service.
 
-The 16-file smoke measurement uses hand-labelled synthetic examples in uncalled functions alongside negative controls. It checks file-level matches and includes worker startup in elapsed time. Python allocation tracking excludes the worker and native grammar memory. Do not infer real-world detection rates from these fixtures.
+The security suite checks local folders and in-memory snapshots. It exercises private values in file extensions, partial results, parser launch restrictions and offline operation. The process and socket guards observe the parent scanner. They do not sandbox the child. Native tests cover inventory storage and export. Frontend tests verify that suspicious names, evidence and references stay visible as inert text.
+
+The default measurement retains the 16-file smoke set. The extended set has 32 files labelled for review and 32 negative controls, spanning all current offline text rules. Binary indicators and online advisory matches have separate tests. A file with one or more signals counts once. Precision is TP / (TP + FP) and recall is TP / (TP + FN). An undefined ratio is null. The separate rule_pairs result lists missed and unexpected (file, rule) pairs, so a different rule firing on the same file remains visible. Partial coverage, missing files and inconsistent repeat scores fail the run.
+
+The script records peak Python allocations in a separate tracing pass. Timed runs use the same generated files with a fresh parser worker per scan. The median includes worker startup. Tracing excludes native memory and other processes. The labels describe patterns for review. They are hand-selected with knowledge of the rules and cannot estimate real-world malware detection rates.
+
+### Windows release benchmark
+
+Build the desktop release from this trusted checkout first. The opt-in test launches the local **dist\Sentry-release\Sentry.exe** in scan-host mode with its packaged engine. Run it separately from other tests and heavy disk activity.
+
+~~~powershell
+cargo test --locked --manifest-path desktop\src-tauri\Cargo.toml --release --features packaged-benchmark engine::benchmark::packaged_scans -- --ignored --nocapture
+~~~
+
+Each SENTRY_BENCH line contains JSON with five samples. The workloads are one small file, 500 short scripts across five languages, 16 MiB of long lines and 10,000 small files. Every Standard scan must complete with the expected byte, file and finding totals and zero skips. The test closes its scan folder and checks for remaining job processes. A 90-second watchdog bounds each scan.
+
+- **median_elapsed_ms** covers the scan host, packaged runtime, scanner, native inventory collection and scan-folder cleanup. Fixture creation, UI rendering and export are outside this timer.
+- **median_analysis_ms** is the engine's own duration inside that interval. The two medians cannot isolate a single source of overhead.
+- **max_job_bytes** is the largest Windows job peak commit across the five runs. It includes the packaged scanner and parser when used. It excludes the parent test, its SQLite storage and the WebView. Commit and physical RAM usage differ.
+- **median_export_ms** covers writing the complete JSON report to a buffered temporary file and flushing the buffer. It excludes the save dialog, publication to a destination and durable disk sync.
+
+Compare the same workload, build type and machine across revisions. All runs use synthetic files with warm filesystem caches possible. Use the separate ZIP64 checks below for the Deep and Large profile boundaries.
 
 ## Dependency inventory
 
