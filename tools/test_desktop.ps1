@@ -14,13 +14,16 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-# The Windows file picker can expose native Button/Edit controls as panes
-# without accessibility actions. Only interact with this test process's dialog.
+# Only interact with windows owned by this disposable test process.
 Add-Type -TypeDefinition @"
 using System;
 using System.Text;
 using System.Runtime.InteropServices;
-public static class SentrySaveDialog {
+public static class SentryTestWindow {
+    delegate bool EnumProc(IntPtr h, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback, IntPtr data);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder name, int length);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, string text);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, StringBuilder text);
@@ -29,7 +32,34 @@ public static class SentrySaveDialog {
     static void Verify(IntPtr h, uint pid) {
         uint owner;
         if (h == IntPtr.Zero || GetWindowThreadProcessId(h, out owner)==0 || owner != pid)
-            throw new InvalidOperationException("Not a test dialog control");
+            throw new InvalidOperationException("Not a test window");
+    }
+    // Tao also has a top-level event target. Process.MainWindowHandle can
+    // select it instead of the WebView host after a change in window order.
+    static bool IsAppWindow(IntPtr h, uint pid) {
+        uint owner;
+        if (GetWindowThreadProcessId(h, out owner)==0 || owner != pid) return false;
+        var name = new StringBuilder(64);
+        return GetClassName(h,name,name.Capacity)>0 && name.ToString()=="Tauri Window";
+    }
+    public static IntPtr FindApp(uint pid) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((h, data) => {
+            if (!IsAppWindow(h,pid)) return true;
+            found = h;
+            return false;
+        },IntPtr.Zero);
+        return found;
+    }
+    public static void Background(IntPtr h, uint pid) {
+        // HWND_BOTTOM, no activation, resize or movement. Reproduce the
+        // ordering change without touching any other application's windows.
+        if (!IsAppWindow(h,pid) || !SetWindowPos(h,(IntPtr)1,0,0,0,0,0x13))
+            throw new InvalidOperationException("Could not background the test window");
+    }
+    public static void CloseApp(IntPtr h, uint pid) {
+        if (!IsAppWindow(h,pid) || !PostMessage(h,0x0010,IntPtr.Zero,IntPtr.Zero)) // WM_CLOSE
+            throw new InvalidOperationException("Could not request a normal test window close");
     }
     public static void SetPath(IntPtr h, uint pid, string path) {
         Verify(h,pid);
@@ -57,6 +87,7 @@ $slow = Join-Path $run 'large fixture'
 $small = Join-Path $run 'tiny & local'
 $partial = Join-Path $run 'partial'
 $process = $null
+$appWindow = [IntPtr]::Zero
 
 function Find-SentryControl([string]$Name, [string]$Type = '') {
     $items = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
@@ -73,8 +104,6 @@ function Wait-SentryControl([string]$Name, [string]$Type = '', [int]$Seconds = 1
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while ($timer.Elapsed.TotalSeconds -lt $Seconds) {
         if ($process.HasExited) { throw 'Desktop exited during test' }
-        $process.Refresh()
-        $window=[System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
         $item = Find-SentryControl $Name $Type
         if ($item -and $item.Current.IsEnabled) { return $item }
         Start-Sleep -Milliseconds 100
@@ -210,7 +239,7 @@ function Save-FixtureReport([ValidateSet('txt','json')]$Extension, [switch]$Canc
     Invoke-SentryButton 'Save as*'
     $dialog = Wait-ReportDialog
     if ($Cancel) {
-        [SentrySaveDialog]::Click((Get-DialogControl $dialog '2'), $process.Id)
+        [SentryTestWindow]::Click((Get-DialogControl $dialog '2'), $process.Id)
         Invoke-SentryButton 'Close export'
         if (Find-SentryControl 'Report saved') { throw 'Cancellation was reported as a successful save' }
         return
@@ -219,9 +248,9 @@ function Save-FixtureReport([ValidateSet('txt','json')]$Extension, [switch]$Canc
     # Wait for the common dialog to finish populating its suggested filename.
     Start-Sleep -Milliseconds 900
     $field = Get-DialogControl $dialog '1001'
-    [SentrySaveDialog]::SetPath($field, $process.Id, $path)
+    [SentryTestWindow]::SetPath($field, $process.Id, $path)
     Start-Sleep -Milliseconds 250
-    [SentrySaveDialog]::Click((Get-DialogControl $dialog '1'), $process.Id)
+    [SentryTestWindow]::Click((Get-DialogControl $dialog '1'), $process.Id)
     $null = Wait-SentryControl 'Report saved'
     if (!(Test-Path -LiteralPath $path -PathType Leaf)) {
         $created = Get-ChildItem -LiteralPath $run -File -Recurse | Where-Object { $_.Name -match 'Sentry-report|saved fixture' }
@@ -260,9 +289,9 @@ function Assert-FixtureCleanup {
 
 function Assert-SentryShutdown {
     if ($process.HasExited) { throw 'Sentry exited before the test requested shutdown' }
+    [SentryTestWindow]::Background($appWindow, $process.Id)
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    $process.Refresh()
-    if (!$process.CloseMainWindow()) { throw 'Windows did not accept the test window close request' }
+    [SentryTestWindow]::CloseApp($appWindow, $process.Id)
     if (!$process.WaitForExit(4000)) { throw 'Sentry did not exit within four seconds of closing the window' }
     if ($process.ExitCode -ne 0) { throw "Sentry exited with code $($process.ExitCode)" }
     Assert-FixtureCleanup
@@ -333,12 +362,13 @@ try {
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
     }
     for ($i=0; $i -lt 100; $i++) {
-        $process.Refresh()
-        if ($process.MainWindowHandle -ne 0) { break }
+        if ($process.HasExited) { throw 'Desktop exited during startup' }
+        $appWindow = [SentryTestWindow]::FindApp($process.Id)
+        if ($appWindow -ne [IntPtr]::Zero) { break }
         Start-Sleep -Milliseconds 150
     }
-    if (!$process.MainWindowHandle) { throw 'No Sentry window' }
-    $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+    if ($appWindow -eq [IntPtr]::Zero) { throw 'No Sentry window' }
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($appWindow)
     $null = Wait-SentryControl 'ready'
     $null = Wait-SentryControl 'Scan history is off'
     Write-Output 'PASS Engine ready, history disabled'
@@ -481,8 +511,8 @@ try {
     # Only a failed test can reach cleanup with a live process. A forced
     # cleanup must never count as a successful shutdown test.
     if ($process -and !$process.HasExited) {
-        $process.Refresh()
-        $null = $process.CloseMainWindow()
+        try { [SentryTestWindow]::CloseApp($appWindow, $process.Id) }
+        catch { Write-Warning 'Could not close the disposable test window normally' }
         if (!$process.WaitForExit(4000) -and $process.Path -eq "$app\Sentry.exe") {
             Write-Warning 'Closing only the disposable test process after a window timeout'
             $process.Kill($true)
