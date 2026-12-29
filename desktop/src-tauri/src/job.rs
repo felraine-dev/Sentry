@@ -54,6 +54,22 @@ impl Job {
         checked(unsafe { TerminateJobObject(self.0.as_raw_handle(), 130) })
     }
 
+    #[cfg(all(test, feature = "packaged-benchmark"))]
+    pub fn peak_commit_bytes(&self) -> io::Result<usize> {
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        // SAFETY: the handle and matching output structure live through the query.
+        checked(unsafe {
+            QueryInformationJobObject(
+                self.0.as_raw_handle(),
+                JobObjectExtendedLimitInformation,
+                (&raw mut limits).cast(),
+                size_of_val(&limits) as u32,
+                null_mut(),
+            )
+        })?;
+        Ok(limits.PeakJobMemoryUsed)
+    }
+
     pub fn active(&self) -> io::Result<u32> {
         let mut counters = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
         // SAFETY: matching information class and exclusively borrowed output buffer.

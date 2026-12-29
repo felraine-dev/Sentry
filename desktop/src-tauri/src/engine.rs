@@ -443,6 +443,9 @@ pub async fn inspect(
     .map_err(|_| ENGINE)?
 }
 
+#[cfg(all(test, feature = "packaged-benchmark"))]
+mod benchmark;
+
 #[cfg(test)]
 mod tests {
     use super::*;
