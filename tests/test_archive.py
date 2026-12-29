@@ -274,3 +274,13 @@ def test_zip64_forged_counts_and_index_limits():
         index(BytesIO(raw))
     with pytest.raises(Rejected, match="archive_index_limit"):
         index(BytesIO(zip64_sample()), max_index_bytes=10)
+
+
+def test_directory_heavy_archive_entry_limit_is_still_enforced():
+    buf = fixture(*[(f"root/records/{n}/data.json", "{}") for n in range(10)])
+    with pytest.raises(Rejected, match="entry_limit"):
+        scan_snapshot(buf, Limits(max_files=10, max_entries=20))
+    result = scan_snapshot(buf, Limits(max_files=10, max_entries=21))
+    assert result["coverage"]["directories_found"] == 11
+    assert result["coverage"]["files_found"] == 10
+    assert result["status"] == "complete"

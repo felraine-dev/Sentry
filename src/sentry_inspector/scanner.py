@@ -8,7 +8,7 @@ from time import monotonic
 from packaging.utils import canonicalize_name
 
 from . import filesystem as fs
-from .archive import index_archive, read_member
+from .archive import MAX_ENTRIES, MAX_INDEX, index_archive, read_member
 from .classify import classify, shebang_language
 from .rules import BY_ID, inspect_text, redact_path
 from .syntax import SyntaxWorker
@@ -45,9 +45,9 @@ PROFILES = {
                    max_download_bytes=256 * MIB, max_total_bytes=512 * MIB,
                    max_extracted_bytes=512 * MIB, max_index_bytes=32 * MIB,
                    max_file_bytes=4 * MIB),
-    "large": Limits(max_files=500_000, max_entries=750_000, max_seconds=1800,
+    "large": Limits(max_files=500_000, max_entries=MAX_ENTRIES, max_seconds=1800,
                     max_download_bytes=1024 * MIB, max_total_bytes=1536 * MIB,
-                    max_extracted_bytes=1536 * MIB, max_index_bytes=128 * MIB,
+                    max_extracted_bytes=1536 * MIB, max_index_bytes=MAX_INDEX,
                     max_file_bytes=8 * MIB),
 }
 DOWNLOAD_SECONDS = {"standard": 60, "deep": 300, "large": 900}

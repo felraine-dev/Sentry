@@ -14,7 +14,8 @@ END = struct.Struct("<4s4H2IH")
 LOCATOR = struct.Struct("<4sIQI")
 END64 = struct.Struct("<4sQ2H2I4Q")
 LOCAL = struct.Struct("<4s5H3I2H")
-MAX_INDEX = 128 * 1024 * 1024
+MAX_INDEX = 160 * 1024 * 1024
+MAX_ENTRIES = 1_050_000
 CHUNK = 65536
 
 
@@ -62,7 +63,7 @@ def preflight(stream, limits, check):
     count, size, offset = index_bounds(stream, start + pos, count, size, offset)
     if not count:
         raise Rejected("invalid_zip")
-    if count > min(750_000, limits.max_entries) + 1:
+    if count > min(MAX_ENTRIES, limits.max_entries) + 1:
         raise Rejected("entry_limit")
     if size > min(MAX_INDEX, limits.max_index_bytes):
         raise Rejected("archive_index_limit")
@@ -195,7 +196,7 @@ def index_archive(stream, limits, check, progress=None):
                     # Share ordinary lowercase paths and track explicit directories
                     # in the same index as implicit parents.
                     seen[prefix if key == prefix else key] = (prefix, directory, explicit)
-                    if len(seen) > min(750_000, limits.max_entries):
+                    if len(seen) > min(MAX_ENTRIES, limits.max_entries):
                         raise Rejected("entry_limit")
                 # Even files that will be skipped count against the complete
                 # archive expansion budget and undergo all metadata checks.

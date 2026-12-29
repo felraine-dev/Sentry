@@ -22,7 +22,9 @@ def test_scan_profiles(profile, files, seconds, download, expanded, tmp_path, ca
     assert report["profile"] == profile
     limits = report["limits"]
     assert limits["max_files"] == files
-    assert limits["max_entries"] == files * 3 // 2
+    assert limits["max_entries"] == (1_050_000 if profile == "large" else files * 3 // 2)
+    if profile == "large":
+        assert limits["max_index_bytes"] == 160 << 20
     assert limits["max_seconds"] == seconds
     assert limits["max_download_bytes"] == download << 20
     assert limits["max_extracted_bytes"] == limits["max_total_bytes"] == expanded << 20
