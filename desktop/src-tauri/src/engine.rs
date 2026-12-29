@@ -87,7 +87,7 @@ impl Request {
         let entry_floor = match self.profile.as_str() {
             "standard" => 30_000,
             "deep" => 150_000,
-            "large" => 750_000,
+            "large" => crate::MAX_ENTRIES,
             _ => return Err(INVALID),
         };
         let input = &self.value;
@@ -338,9 +338,9 @@ fn github_error(reason: Option<&str>) -> Failure {
         Some("download_size_limit") => "The snapshot exceeds the download limit. Increase Download (MiB) up to 1,024 or scan a local folder.",
         Some("file_size_limit") => "A file exceeds the archive file size limit. Increase File size (MiB) up to 8 or scan a local folder.",
         Some("file_limit") => "The archive exceeds the file limit. Increase File count under Scan limits or scan smaller local folders.",
-        Some("entry_limit") => "The snapshot exceeds the combined file and folder limit. Choose a larger scan profile or inspect smaller local folders.",
-        Some("archive_index_limit") => "The ZIP index exceeds this profile’s limit. Choose a larger profile or scan smaller local folders.",
-        Some("extracted_size_limit") => "The expanded snapshot exceeds this profile’s size limit. Choose a larger profile or scan smaller local folders.",
+        Some("entry_limit") => "The snapshot exceeds this profile’s combined file and folder limit. Large repository allows up to 1,050,000 entries. For larger snapshots, inspect smaller local folders.",
+        Some("archive_index_limit") => "The ZIP index exceeds this profile’s limit. Large repository allows up to 160 MiB of ZIP metadata. For larger indexes, inspect smaller local folders.",
+        Some("extracted_size_limit") => "The expanded snapshot exceeds this profile’s size limit. Large repository allows up to 1,536 MiB after expansion. For larger snapshots, inspect smaller local folders.",
         Some("depth_limit") => "The snapshot exceeds 32 nested folders. Scan a smaller local folder.",
         Some("compression_ratio_limit") => "The snapshot exceeds the compression ratio limit. Sentry rejected it before analysis.",
         Some("untrusted_github_redirect" | "non_public_destination" | "untrusted_github_host") =>
@@ -610,13 +610,20 @@ mod tests {
         let mut request = Request {
             profile: "large".into(),
             exclude_generated: true,
+            max_files: 500_000,
             seconds: 1800,
             download_mb: 1024,
             ..example()
         };
         let args = request.args().unwrap();
         assert!(args.windows(2).any(|w| w == ["--profile", "large"]));
-        assert!(args.windows(2).any(|w| w == ["--max-entries", "750000"]));
+        assert!(args.windows(2).any(|w| w == ["--max-entries", "1050000"]));
+        request.max_files = 1;
+        assert!(request
+            .args()
+            .unwrap()
+            .windows(2)
+            .any(|w| w == ["--max-entries", "1050000"]));
         assert!(args
             .windows(2)
             .any(|w| w == ["--max-download-bytes", "1073741824"]));
@@ -683,6 +690,8 @@ mod tests {
 
     #[test]
     fn github_errors_are_actionable_and_never_echo_input() {
+        assert!(github_error(Some("entry_limit")).contains("1,050,000"));
+        assert!(github_error(Some("archive_index_limit")).contains("160 MiB"));
         assert!(github_error(Some("file_limit")).contains("File count"));
         assert!(github_error(Some("file_size_limit")).contains("File size"));
         assert!(github_error(Some("github_access_or_rate_limit")).contains("GitHub"));

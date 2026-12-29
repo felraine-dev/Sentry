@@ -54,7 +54,9 @@ impl Details {
             {
                 &mut self.files
             }
-            "S" if self.skips < 750_001 && row["reason"].is_string() => &mut self.skips,
+            "S" if self.skips <= crate::MAX_ENTRIES as usize && row["reason"].is_string() => {
+                &mut self.skips
+            }
             _ => return Err(BAD),
         };
         let body = serde_json::to_string(&row).map_err(|_| BAD)?;
@@ -83,7 +85,7 @@ impl Details {
     }
 
     pub fn page(&self, kind: &str, start: usize, query: &str) -> Result<Vec<Value>, Failure> {
-        if !matches!(kind, "F" | "S") || start > 750_000 || query.len() > 1024 {
+        if !matches!(kind, "F" | "S") || start > crate::MAX_ENTRIES as usize || query.len() > 1024 {
             return Err(BAD);
         }
         let mut stmt = self
@@ -220,6 +222,17 @@ mod tests {
         )
         .unwrap();
         assert!(String::from_utf8(bytes).unwrap().contains("x  |  binary"));
+    }
+
+    #[test]
+    fn skip_pages_include_one_final_stop_record() {
+        let mut store = Details::new().unwrap();
+        store.skips = 1_050_000;
+        let row = br#"{"path":"x","reason":"entry_limit"}"#;
+        store.insert("S", row).unwrap();
+        assert!(store.insert("S", row).is_err());
+        assert_eq!(store.page("S", 1_050_000, "").unwrap().len(), 1);
+        assert!(store.page("S", 1_050_001, "").is_err());
     }
 
     #[test]

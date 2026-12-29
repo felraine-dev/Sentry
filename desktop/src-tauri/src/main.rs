@@ -6,6 +6,8 @@ mod history;
 mod job;
 mod report;
 
+const MAX_ENTRIES: u32 = 1_050_000;
+
 #[tauri::command]
 async fn choose_folder() -> Option<String> {
     rfd::AsyncFileDialog::new()
