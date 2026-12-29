@@ -1,4 +1,11 @@
-import { bytes, count, maxFileCount, readable, type Report } from "./model";
+import {
+  bytes,
+  count,
+  maxEntryCount,
+  maxFileCount,
+  readable,
+  type Report,
+} from "./model";
 
 function stopAdvice({ coverage: c, limits }: Report) {
   const smaller = "Inspect smaller local folders separately.";
@@ -34,7 +41,7 @@ function stopAdvice({ coverage: c, limits }: Report) {
         "Reached the combined file and folder limit" +
         (limits ? " of " + limits.max_entries.toLocaleString() : "") +
         ". " +
-        (limits && limits.max_entries < 750000
+        (limits && limits.max_entries < maxEntryCount
           ? "Choose a larger scan profile or inspect smaller folders."
           : smaller)
       );

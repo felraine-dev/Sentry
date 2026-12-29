@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { Profiles } from "./Profiles";
 import {
   defaults,
+  entryLimit,
   limitsValid,
   progressDetail,
   restorePreferences,
@@ -34,7 +35,21 @@ test("profile choices preserve history and explicit folder exclusions", () => {
   );
   expect(html).toContain('aria-label="Large repository" aria-pressed="true"');
   expect(html).toContain("1 GiB");
+  expect(html).toContain(
+    (1_050_000).toLocaleString() + " files and folders combined",
+  );
   expect(html).toContain("folders are excluded");
+});
+
+test("custom file counts can raise the combined limit within profile bounds", () => {
+  expect(entryLimit(defaults)).toBe(30_000);
+  expect(entryLimit({ ...defaults, maxFiles: 500_000 })).toBe(750_000);
+  expect(entryLimit({ ...defaults, profile: "deep", maxFiles: 1 })).toBe(
+    150_000,
+  );
+  expect(entryLimit({ ...defaults, profile: "large", maxFiles: 1 })).toBe(
+    1_050_000,
+  );
 });
 
 test("old preferences retain manual limits and never silently enable exclusions", () => {

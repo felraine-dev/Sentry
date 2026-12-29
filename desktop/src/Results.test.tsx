@@ -151,6 +151,23 @@ test("file stops distinguish known snapshot totals from unknown local remainders
   expect(large).not.toContain("Increase File count");
 });
 
+test("combined entry limit advice accounts for the largest profile", () => {
+  const stopped = (max_entries: number) =>
+    render([], (report) => {
+      report.coverage.stopped_reason = "entry_limit";
+      report.limits = {
+        max_entries,
+        max_files: 500000,
+        max_seconds: 1800,
+        max_file_bytes: 8388608,
+      };
+    });
+  expect(stopped(750000)).toContain("Choose a larger scan profile");
+  const largest = stopped(1050000);
+  expect(largest).not.toContain("Choose a larger");
+  expect(largest).toContain("Inspect smaller local folders separately");
+});
+
 test("binary exclusions, size limits and parser failures stay distinct", () => {
   const output = render([], (report) => {
     report.coverage.stopped_reason = null;

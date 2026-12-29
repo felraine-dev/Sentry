@@ -1,5 +1,6 @@
 import { Check } from "lucide-react";
 import {
+  entryLimit,
   fields,
   profileNames,
   profiles,
@@ -60,11 +61,12 @@ export function Profiles({
           );
         })}
       </div>
-      {settings.profile !== "standard" && (
-        <small>
-          Larger scans can use more memory and temporary disk space.
-        </small>
-      )}
+      <small>
+        Up to {entryLimit(settings).toLocaleString()} files and folders
+        combined.
+        {settings.profile !== "standard" &&
+          " Larger scans can use more memory and temporary disk space."}
+      </small>
       {settings.excludeGenerated && (
         <small>Build and dependency folders are excluded.</small>
       )}

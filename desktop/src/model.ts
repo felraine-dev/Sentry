@@ -84,6 +84,13 @@ export type Report = {
   };
 };
 export const maxFileCount = 500000;
+export const maxEntryCount = 1_050_000;
+const entryFloors = { standard: 30_000, deep: 150_000, large: maxEntryCount };
+
+// Mirror the native scan request when a custom file count raises the limit.
+export function entryLimit({ profile, maxFiles }: Settings) {
+  return Math.max(entryFloors[profile], Math.floor(maxFiles * 1.5));
+}
 export const profiles = {
   standard: {
     maxFiles: 20000,
