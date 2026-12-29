@@ -1,5 +1,6 @@
 """Only synthetic ZIPs. No archive entry is ever materialized on disk."""
 from io import BytesIO
+import json
 import stat
 import struct
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
@@ -293,6 +294,25 @@ def test_long_advisory_json_is_fully_inspected_before_counting_as_text():
     assert result["coverage"]["skip_counts"] == {}
     assert {f["rule_id"] for f in result["findings"]} == {"SEC001", "TXT001"}
     assert token not in str(result)
+
+
+def test_long_advisory_example_reports_one_redacted_key_on_the_physical_line():
+    # An untrusted description can label a real key as test data. Preserve the
+    # review signal even when a narrative repeats the same assignment.
+    value = "synthetic-only-" + "z" * 14
+    assignment = f"apiKey           = '{value}'"
+    details = "Example. " * 2800 + f"\nTest setup\n{assignment}\nTest output\n{assignment}"
+    body = json.dumps({"details": details}, indent=2)
+    path = "advisories/github-reviewed/example.json"
+    result = scan_snapshot(fixture((f"root/{path}", body)), Limits())
+
+    assert result["status"] == "complete"
+    finding, = result["findings"]
+    assert finding["rule_id"] == "SEC001"
+    assert finding["path"] == path
+    assert finding["line_start"] == finding["line_end"] == 2
+    assert finding["evidence"] == "API key field [credential redacted]"
+    assert value not in json.dumps(result)
 
 
 def test_directory_heavy_archive_entry_limit_is_still_enforced():
