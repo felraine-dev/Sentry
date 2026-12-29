@@ -161,8 +161,7 @@ function Wait-SentrySnapshot {
     while ($timer.Elapsed.TotalSeconds -lt $seconds) {
         Start-Sleep -Milliseconds 750
         if ($process.HasExited) { throw 'Desktop exited during GitHub scan' }
-        # Read one view of the live WebView. Reacquiring a hidden window by
-        # its main handle after a long background scan can return a stale view.
+        # Read one view of the live WebView, even after window order changes.
         $labels = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
             [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
         if ($labels -contains 'GitHub snapshot details' -and ($labels -match '^Inventory \d+$')) {
@@ -170,6 +169,9 @@ function Wait-SentrySnapshot {
             $counts = Get-SentrySnapshotCounts $labels
             Write-Output "$GitHubProfile in $($timer.ElapsedMilliseconds) ms, $counts"
             return
+        }
+        if ($labels -contains 'Dismiss cancellation') {
+            throw 'The GitHub test scan was cancelled before the coverage check'
         }
         if ($labels -contains 'Dismiss') {
             # Report the failing stage without dumping untrusted window text.
@@ -290,6 +292,10 @@ function Assert-FixtureCleanup {
 function Assert-SentryShutdown {
     if ($process.HasExited) { throw 'Sentry exited before the test requested shutdown' }
     [SentryTestWindow]::Background($appWindow, $process.Id)
+    $process.Refresh()
+    if ($process.MainWindowHandle -ne $appWindow) {
+        Write-Output 'Windows selected a different main window. Closing the verified Sentry window.'
+    }
     $timer = [Diagnostics.Stopwatch]::StartNew()
     [SentryTestWindow]::CloseApp($appWindow, $process.Id)
     if (!$process.WaitForExit(4000)) { throw 'Sentry did not exit within four seconds of closing the window' }
@@ -372,6 +378,8 @@ try {
     $null = Wait-SentryControl 'ready'
     $null = Wait-SentryControl 'Scan history is off'
     Write-Output 'PASS Engine ready, history disabled'
+    # The oversized fixture depends on Standard's 1 MiB file budget.
+    Select-SentryTab 'Standard'
     Start-FixtureScan $slow
     $null = Wait-SentryControl 'Inspecting files'
     # The frozen runtime uses one bootloader and one engine process before

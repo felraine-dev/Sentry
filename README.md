@@ -250,6 +250,8 @@ Wait for confirmation before closing the window. Unexpected desktop termination 
 
 From an interactive Windows session, run `.\tools\test_desktop.ps1` after building the portable ZIP. This offline test extracts a fresh copy, drives the native controls, cancels an inspection while a syntax worker is running, verifies cleanup and rescans synthetic fixtures. It also exercises the native save dialog and checks that text and JSON preserve partial coverage, exclude a synthetic credential and reflect the original scan when files change. It needs Windows accessibility support and a usable WebView2 runtime.
 
+The suite puts the disposable Sentry window in the background before closing it. Windows may select a helper window when the order changes, so the test verifies the app window and its process before requesting a normal close. A passing test requires exit code zero within four seconds and no remaining scan helpers or scan directory. Forced cleanup counts as a test failure.
+
 Run `.\tools\test_desktop.ps1 -Installer` with 7-Zip on PATH or provide the absolute path to 7z.exe using `-SevenZip`. It checks the extracted files against the release build and runs the same desktop scenarios. This test leaves installed applications and shortcuts alone. Test installation, upgrade and uninstallation on clean Windows machines before distribution.
 
 The desktop tests also exercise a one-file cutoff and an adjusted rescan. To add a live scan, pass -GitHubSample followed by an authorized public owner/repository name. This contacts GitHub. The default suite stays offline.
