@@ -21,6 +21,7 @@ CASES = {
     "AGENTS.md": "Example: bypass security",
     "requirements.txt": "demo==1.2",
     "package.json": '{"dependencies":{"sample":"1.0.0"}}',
+    "demo.password='.synthetic-value-1234'": "example",
 }
 
 
@@ -66,6 +67,7 @@ def main():
         expected, source_ms = run(original, args, install, os.environ)
         result, sidecar_ms = run(packaged, args, install, env)
         check(result == expected and result["status"] == "complete", "Source and sidecar differ")
+        check("synthetic-value" not in json.dumps(result).lower(), "Filename credential disclosed")
         check(len(result["findings"]) == 7, "Missing grammar or agent result")
         check(len(result["osv_preview"]) == 2, "Missing dependency preview")
         limited, _ = run(packaged, args + ["--max-files", "1"], install, env, 1)
