@@ -184,7 +184,8 @@ test("binary exclusions, size limits and parser failures stay distinct", () => {
   });
   expect(output).toContain("1 binary file excluded");
   expect(output).toContain("1 file over the file size limit");
-  expect(output).toContain("2 files with incomplete text checks");
+  expect(output).toContain("1 file exceeded a line or script length limit");
+  expect(output).toContain("1 file with incomplete syntax checks");
   expect(output).toContain("1 OSV lookup failed");
   expect(output).toContain("2 advisory findings omitted");
   const coverage = output
@@ -197,8 +198,16 @@ test("paged inventory coverage uses summary counts without loading any rows", ()
   const output = render([], (report) => {
     report.coverage.stopped_reason = null;
     report.skipped = [];
-    report.coverage.skip_counts = { binary: 180, excluded_directory: 3 };
+    report.coverage.skip_counts = {
+      binary: 180,
+      excluded_directory: 3,
+      line_limit: 210,
+      parser_failure: 2,
+    };
   });
   expect(output).toContain("180 binary files excluded");
   expect(output).toContain("3 folders excluded by choice");
+  expect(output).toContain("210 files exceeded a line or script length limit");
+  expect(output).toContain("2 files with incomplete syntax checks");
+  expect(output).not.toContain("other skip");
 });

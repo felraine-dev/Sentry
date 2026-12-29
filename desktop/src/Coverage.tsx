@@ -75,7 +75,8 @@ export function Coverage({
   const stop = stopAdvice(report);
   let binaries = 0,
     oversized = 0,
-    incomplete = 0,
+    longLines = 0,
+    syntax = 0,
     other = 0;
   const reasons =
     coverage.skip_counts ??
@@ -86,12 +87,9 @@ export function Coverage({
   for (const [reason, n] of Object.entries(reasons)) {
     if (reason === "binary") binaries += n;
     else if (reason === "file_size_limit") oversized += n;
-    else if (
-      reason === "line_limit" ||
-      reason.startsWith("syntax_") ||
-      reason.startsWith("parser_")
-    )
-      incomplete += n;
+    else if (reason === "line_limit") longLines += n;
+    else if (reason.startsWith("syntax_") || reason.startsWith("parser_"))
+      syntax += n;
     else if (
       reason !== coverage.stopped_reason &&
       reason !== "excluded_directory"
@@ -106,7 +104,9 @@ export function Coverage({
       count(oversized, "file") +
         " over " +
         (limits ? bytes(limits.max_file_bytes) : "the file size limit"),
-    incomplete && count(incomplete, "file") + " with incomplete text checks",
+    longLines &&
+      count(longLines, "file") + " exceeded a line or script length limit",
+    syntax && count(syntax, "file") + " with incomplete syntax checks",
     other && count(other, "other skip"),
   ].filter(Boolean);
   const failed = Object.values(osv?.results ?? {}).filter(
