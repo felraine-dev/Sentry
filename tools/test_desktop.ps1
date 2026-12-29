@@ -3,6 +3,7 @@
 # repository. No OSV queries. Requires an interactive Windows desktop.
 param(
     [switch]$Installer,
+    [switch]$CrashRecovery,
     [switch]$Scale,
     [string]$SevenZip = '7z.exe',
     [ValidatePattern('^[a-zA-Z0-9-]{1,39}/[a-zA-Z0-9_.-]{1,100}$')]
@@ -312,6 +313,71 @@ function Assert-SentryShutdown {
     Write-Output "PASS Normal window shutdown in $($timer.ElapsedMilliseconds) ms, exit code 0"
 }
 
+function Start-IsolatedDesktop {
+    $script:process = Start-Process -FilePath "$app\Sentry.exe" -WorkingDirectory $app -PassThru -WindowStyle Hidden -Environment @{
+        TMP = $temp
+        TEMP = $temp
+        TMPDIR = $temp
+        WEBVIEW2_USER_DATA_FOLDER = Join-Path $run ("profile-" + [guid]::NewGuid().ToString('N'))
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
+    }
+    for ($i=0; $i -lt 100; $i++) {
+        if ($process.HasExited) { throw 'Desktop exited during startup' }
+        $script:appWindow = [SentryTestWindow]::FindApp($process.Id)
+        if ($appWindow -ne [IntPtr]::Zero) { break }
+        Start-Sleep -Milliseconds 150
+    }
+    if ($appWindow -eq [IntPtr]::Zero) { throw 'No Sentry window' }
+    $script:window = [System.Windows.Automation.AutomationElement]::FromHandle($appWindow)
+    $null = Wait-SentryControl 'ready'
+    $null = Wait-SentryControl 'Scan history is off'
+    Select-SentryTab 'Standard'
+}
+
+function Stop-InterruptedFixture {
+    Start-FixtureScan $slow
+    $null = Wait-SentryControl 'Inspecting files'
+    if ($process.HasExited -or $process.Path -ne "$app\Sentry.exe" -or
+        (Split-Path -Parent $run) -ne $build -or (Split-Path -Leaf $run) -notmatch '^desktop-test-[0-9a-f]{32}$') {
+        throw 'Expected the isolated test executable'
+    }
+    # Simulate sudden process loss. Do not kill the children ourselves.
+    $process.Kill()
+    if (!$process.WaitForExit(5000)) { throw 'Test process still alive' }
+    for ($i=0; $i -lt 50 -and (Get-FixtureProcess); $i++) { Start-Sleep -Milliseconds 100 }
+    if (Get-FixtureProcess) { throw 'Scan helpers survived the interrupted desktop' }
+}
+
+function Test-StartupRecovery {
+    Stop-InterruptedFixture
+    $abandoned = @(Get-ChildItem -LiteralPath $scanRoot -Filter 'sentry-scan-*' -Directory)
+    if ($abandoned.Count -ne 1) { throw 'Expected one abandoned scan after interruption' }
+    $folder = $abandoned[0].FullName
+    $legacy = (New-Item -ItemType Directory -Path "$temp\sentry-scan-legacy").FullName
+    $sentinel = Join-Path $legacy 'keep.txt'
+    [IO.File]::WriteAllText($sentinel, 'untouched')
+    $link = Join-Path $folder 'work\redirect'
+    $null = New-Item -ItemType Junction -Path $link -Target $legacy
+    Start-IsolatedDesktop
+    # Even with an unsafe leftover present, another scan must be able to start.
+    Stop-InterruptedFixture
+    if ([IO.File]::ReadAllText($sentinel) -ne 'untouched' -or
+        (Get-Item -LiteralPath $link).LinkType -ne 'Junction' -or
+        !(Test-Path -LiteralPath "$folder\owner.v1")) { throw 'Recovery failed to preserve a junction boundary' }
+    [IO.Directory]::Delete($link, $false)
+    if (@(Get-ChildItem -LiteralPath $scanRoot -Filter 'sentry-scan-*' -Directory).Count -ne 2) {
+        throw 'Expected both interrupted scans to be available for recovery'
+    }
+    Start-IsolatedDesktop
+    for ($i=0; $i -lt 100; $i++) {
+        if (!(Get-ChildItem -LiteralPath $scanRoot -Filter 'sentry-scan-*' -Force)) { break }
+        Start-Sleep -Milliseconds 100
+    }
+    Assert-FixtureCleanup
+    if ([IO.File]::ReadAllText($sentinel) -ne 'untouched') { throw 'Unmarked directory was changed' }
+    Write-Output 'PASS Restart recovered two interrupted scans, respected a junction and protected unmarked files'
+}
+
 function Get-ExpectedPayloadHash([string]$Path) {
     if ((Split-Path -Leaf $Path) -ne 'Sentry.exe') {
         return (Get-FileHash -LiteralPath $Path).Hash
@@ -369,26 +435,9 @@ try {
     }
     Write-Output "Created $number synthetic files"
     $before = (Get-FileHash -LiteralPath "$small\sample.txt").Hash
-    $process = Start-Process -FilePath "$app\Sentry.exe" -WorkingDirectory $app -PassThru -WindowStyle Hidden -Environment @{
-        TMP = $temp
-        TEMP = $temp
-        TMPDIR = $temp
-        WEBVIEW2_USER_DATA_FOLDER = "$run\profile"
-        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
-    }
-    for ($i=0; $i -lt 100; $i++) {
-        if ($process.HasExited) { throw 'Desktop exited during startup' }
-        $appWindow = [SentryTestWindow]::FindApp($process.Id)
-        if ($appWindow -ne [IntPtr]::Zero) { break }
-        Start-Sleep -Milliseconds 150
-    }
-    if ($appWindow -eq [IntPtr]::Zero) { throw 'No Sentry window' }
-    $window = [System.Windows.Automation.AutomationElement]::FromHandle($appWindow)
-    $null = Wait-SentryControl 'ready'
-    $null = Wait-SentryControl 'Scan history is off'
+    Start-IsolatedDesktop
+    if ($CrashRecovery) { Test-StartupRecovery }
     Write-Output 'PASS Engine ready, history disabled'
-    # The oversized fixture depends on Standard's 1 MiB file budget.
-    Select-SentryTab 'Standard'
     Start-FixtureScan $slow
     $null = Wait-SentryControl 'Inspecting files'
     # The frozen runtime uses one bootloader and one engine process before
