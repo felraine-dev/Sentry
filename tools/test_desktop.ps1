@@ -258,6 +258,17 @@ function Assert-FixtureCleanup {
     if (Get-ChildItem -LiteralPath $temp -Filter 'sentry-scan-*') { throw 'Scan directory left behind' }
 }
 
+function Assert-SentryShutdown {
+    if ($process.HasExited) { throw 'Sentry exited before the test requested shutdown' }
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $process.Refresh()
+    if (!$process.CloseMainWindow()) { throw 'Windows did not accept the test window close request' }
+    if (!$process.WaitForExit(4000)) { throw 'Sentry did not exit within four seconds of closing the window' }
+    if ($process.ExitCode -ne 0) { throw "Sentry exited with code $($process.ExitCode)" }
+    Assert-FixtureCleanup
+    Write-Output "PASS Normal window shutdown in $($timer.ElapsedMilliseconds) ms, exit code 0"
+}
+
 function Get-ExpectedPayloadHash([string]$Path) {
     if ((Split-Path -Leaf $Path) -ne 'Sentry.exe') {
         return (Get-FileHash -LiteralPath $Path).Hash
@@ -465,7 +476,10 @@ try {
         Assert-FixtureCleanup
         Write-Output 'PASS Public snapshot and cleanup'
     }
+    Assert-SentryShutdown
 } finally {
+    # Only a failed test can reach cleanup with a live process. A forced
+    # cleanup must never count as a successful shutdown test.
     if ($process -and !$process.HasExited) {
         $process.Refresh()
         $null = $process.CloseMainWindow()
