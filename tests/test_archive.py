@@ -276,6 +276,14 @@ def test_zip64_forged_counts_and_index_limits():
         index(BytesIO(zip64_sample()), max_index_bytes=10)
 
 
+def test_zip64_entry_ceiling_includes_only_one_extra_wrapper():
+    raw = zip64_sample()
+    struct.pack_into("<HH", raw, len(raw) - 14, 65535, 65535)
+    struct.pack_into("<QQ", raw, len(raw) - 98 + 24, 1_050_002, 1_050_002)
+    with pytest.raises(Rejected, match="entry_limit"):
+        index(BytesIO(raw), max_entries=2_000_000)
+
+
 def test_directory_heavy_archive_entry_limit_is_still_enforced():
     buf = fixture(*[(f"root/records/{n}/data.json", "{}") for n in range(10)])
     with pytest.raises(Rejected, match="entry_limit"):
