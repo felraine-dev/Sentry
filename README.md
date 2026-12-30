@@ -6,6 +6,12 @@ Sentry is a local-first repository inspector for developers deciding what to rev
 
 See the [private Windows release notes](RELEASE_NOTES.md) for installation, updating and known limitations. Maintainers can follow the [release and redistribution checklist](RELEASING.md).
 
+## License
+
+Sentry's original code and documentation are available under the [MIT License](LICENSE). Copyright (c) 2026 felraine-dev. Keep the copyright and permission notice with copies or substantial portions of Sentry. Commercial use, modification and redistribution are permitted under those terms.
+
+Third-party components retain their own licenses. See the [notice sources](release/README.md) and the license files in each Windows package. Repository access stays private until the owner chooses to publish.
+
 ## Run from PowerShell
 
 Use the trusted project directory, outside the target. Choose a stationary, local, ordinary directory that you are authorized to inspect. Never activate a target's virtual environment. Do not point the CLI at a network share, a live adversarial tree or an archive. The isolated launcher requires Python 3.13 or later. This installation already contains a test environment.
