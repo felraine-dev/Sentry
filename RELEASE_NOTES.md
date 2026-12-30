@@ -44,6 +44,6 @@ The desktop requires Windows x64 and Microsoft Edge WebView2. The installer can 
 
 ## Known limitations
 
-This preview has been exercised on a Windows 11 development machine. Clean Windows 10 and 11 testing, interactive installer checks and signing are pending. A changing directory, unsupported files, resource limits and unfamiliar code patterns can affect results. Static inspection can miss dangerous behavior and can flag benign code.
+This preview passed portable and isolated installer tests on a Windows 11 x64 development machine with WebView2 installed. Clean Windows 10 and 11 testing, interactive installer checks and signing are pending. A changing directory, unsupported files, resource limits and unfamiliar code patterns can affect results. Static inspection can miss dangerous behavior and can flag benign code.
 
 See [the user guide](README.md) for scan settings and limitations. **LICENSE.txt** contains Sentry's MIT terms. Keep it with **THIRD-PARTY-NOTICES.txt**, **Inter-LICENSE.txt** and **THIRD-PARTY-SOURCES.zip** beside Sentry.exe. The source ZIP contains the five corresponding MPL 2.0 dependencies in their original .crate format.

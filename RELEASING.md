@@ -64,6 +64,21 @@ Only the two Windows desktop packages are candidates. Keep the CLI, individual D
 
 Follow the [Windows signing guide](release/WINDOWS-SIGNING.md) to rehearse packaging without credentials. The default rehearsal checks both desktop variants, the shared scanner, the uninstaller and setup in a temporary workspace. Keep the unsigned build in `dist` separate from any future signed candidate.
 
+### Test Windows compatibility
+
+The verifier inspects the [PE machine types](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format) and regular and delayed DLL imports. The NSIS launcher is x86. The application, scanner and native libraries are x64. Review new DLLs or [Windows API sets](https://learn.microsoft.com/en-us/windows/win32/apiindex/windows-apisets) before changing the allowlist. This static check cannot demonstrate that a particular OS exports every required function or that a dynamically loaded module will work.
+
+Prepare a private [Windows compatibility kit](release/WINDOWS-TESTING.md) from the verified build. The commands below assume 7-Zip is on PATH. Both accept `--seven-zip` with a trusted executable path.
+
+~~~powershell
+.\.venv\Scripts\python.exe -I -B tools\prepare_compatibility.py
+.\.venv\Scripts\python.exe -I -B tools\prepare_compatibility.py --check-results
+~~~
+
+Add `--signed` to **both** commands for a real release candidate. Use the same checkout, signing record and unsigned inputs throughout. Keep the independently recorded runner and manifest hashes. Copy back only the guest `result-*.json` records to the corresponding folder under `build\compatibility`. Retain the image and interactive test notes privately. Test results are local records with an operator-declared environment. Review their origin and details independently.
+
+The second command returns exit code 1 for an unsigned preview or incomplete signed coverage. It excludes development reports, checks the manifest, package hashes, version, actual OS build and WebView2 registration, and flags failed or invalid records. A passing summary still requires review of the [interactive matrix](release/WINDOWS-TESTING.md#interactive-release-matrix). Keep check failures for investigation. Repeat the tests after signing or changing any release artifact.
+
 ## 3. Check redistribution
 
 | Area | Material and checks |
@@ -85,6 +100,8 @@ The [supplemental notice sources](release/README.md) identify versions and upstr
 - [ ] Confirm the publisher's right to distribute the two Python-supplied Visual C++ DLLs and Microsoft code linked into the Windows Python binaries. Record the applicable terms and scope.
 - [ ] Confirm and test how distributors and external users agree to any required Microsoft protections for both the installer and direct ZIP downloads.
 - [ ] Confirm the publisher and review [release notes](RELEASE_NOTES.md), license scope and distribution rights for the exact public candidate.
+- [x] Check the private 0.2.0 packages on the Windows 11 development host, including portable recovery, isolated upgrade, repair, uninstall and the PowerShell 5.1 portable smoke test.
+- [ ] Collect and independently review signed portable and installed smoke results on both Windows 10 22H2 x64 and Windows 11 x64 clean images.
 - [ ] Validate a real signed upgrade on clean Windows 10 and 11 x64 systems with and without WebView2. Check the installer language and version prompts, app-open handling, shortcuts, scanner startup, history migration, uninstall choices and cleanup. Test portable use in a fresh folder as a standard user.
 - [x] Rehearse isolated ZIP and NSIS packaging for 0.2.0 and test the signature verifier against signed and unsigned files.
 - [ ] Confirm the publisher certificate, key provider and timestamp endpoint. Run the [identity preflight](release/WINDOWS-SIGNING.md#before-approving-a-live-run) on the trusted signing machine.
