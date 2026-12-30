@@ -306,3 +306,18 @@ Add -Scale to exercise Deep with 100,000 disposable local text files instead of 
 .\.venv\Scripts\python.exe -I -B tools\validate_large.py large --fill-folders
 cargo test --locked --manifest-path desktop\src-tauri\Cargo.toml -- --include-ignored
 ~~~
+
+### Windows installer lifecycle
+
+After building the installer from this trusted checkout, use **64-bit PowerShell 7.4 or later without administrator privileges**. Keep the generated Tauri NSIS scripts and compiler in the build tree. Use 7-Zip on PATH or supply `-SevenZip` with its full executable path.
+
+~~~powershell
+.\tools\test_installer.ps1
+.\tools\test_installer.ps1 -Phase3 -Desktop
+~~~
+
+The first command uses the current package for both test versions. The second requires the archived `dist\phase-3\Sentry-Setup-x64.exe` matching the pinned checksum. It tests the change from a single-file scanner to the separate runtime directory. `-Desktop` runs the offline desktop suite against the upgraded installation and requires an interactive session with WebView2.
+
+The test verifies the local setup checksum and builds two temporary installers from the generated NSIS scripts. Only these fixtures use versions `0.1.0` and `0.1.1` under a unique test identity. They register a real per-user Windows app temporarily. The test redirects install locations, shortcuts and profile markers under `build` and disables WebView2 downloads. It checks installed file hashes, shortcut targets, a local scan, upgrade, reinstall of a missing grammar, a custom Unicode path and removal with and without test data. It also checks that unrelated files survive. The run removes its temporary registration and files on exit.
+
+Before distribution, test the unchanged, signed packages on clean Windows 10 and 11 systems. Cover the interactive setup and upgrade choices, launch from the Start menu, missing WebView2, upgrade with the app open, actual scan history and both uninstall choices from Windows Settings. Use disposable accounts for data removal.
