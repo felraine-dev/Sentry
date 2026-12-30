@@ -189,6 +189,18 @@ def test_changed_inventory_requires_review(tmp_path):
     assert "Do not distribute" in review({"dependency": "2"}, path, True)
 
 
+def test_installer_identity_set_before_signing(monkeypatch):
+    monkeypatch.syspath_prepend(str(TOOLS))
+    import verify_release as release
+
+    portable = b"before__TAURI_BUNDLE_TYPE_VAR_UNKafter"
+    installed = b"before__TAURI_BUNDLE_TYPE_VAR_NSSafter"
+    assert release.installer_binary(portable) == installed
+    for unexpected in (installed, portable * 2, b"missing"):
+        with pytest.raises(ValueError, match="bundle type marker"):
+            release.installer_binary(unexpected)
+
+
 def test_portable_contents_must_match_exactly(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(TOOLS))
     verify = run_path(str(TOOLS / "verify_release.py"))

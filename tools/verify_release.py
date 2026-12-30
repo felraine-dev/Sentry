@@ -157,8 +157,8 @@ def check_installer_script(script):
             and '!define WEBVIEW2INSTALLERPATH ""' in lines, "Review WebView2 deployment terms")
 
 
-def setup_files(seven, expected):
-    installer = str(DIST / SETUP)
+def setup_files(seven, expected, installer):
+    installer = str(installer)
     listing = subprocess.check_output([seven, "l", "-ba", "-slt", installer], text=True)
     names = [name.replace("\\", "/") for name in re.findall("^Path = (.+)$", listing, re.M)]
     check_names(names, set(expected) | {"$PLUGINSDIR/" + name for name in PLUGINS})
@@ -173,21 +173,24 @@ def setup_files(seven, expected):
             require(digest(Path(tmp) / "$PLUGINSDIR" / name) == digest(plugin), f"NSIS plugin mismatch for {name}")
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--seven-zip", default="7z.exe")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--metadata-only", action="store_true", help="check release inputs before compiling")
-    mode.add_argument("--runtime-references", nargs=2, type=Path, metavar=("PYTHON_ZIP", "WEBVIEW2_NUPKG"),
-                      help="compare the GNU build with local copies of the reviewed upstream archives")
-    args = parser.parse_args()
+def installer_binary(binary):
+    # Tauri stamps NSIS into the unbundled executable while constructing the installer.
+    marker = b"__TAURI_BUNDLE_TYPE_VAR_UNK"
+    require(binary.count(marker) == 1, "Expected one Tauri bundle type marker")
+    return binary.replace(marker, marker[:-3] + b"NSS")
+
+
+def package_hashes(directory):
+    return [f"{digest(directory / name)}  {name}" for name in (SETUP, PORTABLE)]
+
+
+def verify_unsigned(seven, references=None):
+    """Return both verified payload inventories for isolated signing preparation."""
     version = check_version()
-    if args.metadata_only:
-        return
     target = subprocess.check_output(["rustc", "-vV"], text=True).split("host: ")[1].splitlines()[0]
     generate(target)
-    hashes = [f"{digest(DIST / name)}  {name}" for name in (SETUP, PORTABLE)]
-    require(read(DIST / "SHA256SUMS.txt").splitlines() == hashes, "Recheck release SHA-256 manifest")
+    require(read(DIST / "SHA256SUMS.txt").splitlines() == package_hashes(DIST),
+            "Recheck release SHA-256 manifest")
     app = NATIVE / "target/release/sentry-desktop.exe"
     for path in (app, DIST / SETUP, DIST / "sentry-engine/sentry-engine.exe",
                  DIST / "sentry-engine-x86_64-pc-windows-msvc.exe"):
@@ -210,20 +213,31 @@ def main():
     notices = read(ROOT / "build/release" / NOTICE)
     check_runtime(expected, notices, Path(sys.base_prefix))
     print("PASS Visual C++ files from CPython, Windows license and WebView2 notices")
-    if args.runtime_references:
-        check_runtime_references(expected, notices, *args.runtime_references)
+    if references:
+        check_runtime_references(expected, notices, *references)
     else:
         print("Upstream archive comparison skipped. Supply --runtime-references to include it.")
     portable_files(DIST / PORTABLE, expected)
     print(f"PASS Portable ZIP contains exactly {len(expected)} verified files")
-    # Tauri stamps NSIS into the unbundled executable while constructing the installer.
-    binary = app.read_bytes()
-    marker = b"__TAURI_BUNDLE_TYPE_VAR_UNK"
-    require(binary.count(marker) == 1, "Expected one Tauri bundle type marker")
-    expected["Sentry.exe"] = sha256(binary.replace(marker, marker[:-3] + b"NSS")).hexdigest()
-    setup_files(args.seven_zip, expected)
+    installed = {**expected, "Sentry.exe": sha256(installer_binary(app.read_bytes())).hexdigest()}
+    setup_files(seven, installed, DIST / SETUP)
     print("PASS Installer files, NSIS plugins, release checksums, notices and MPL sources")
     print("Private package checks only. Confirm redistribution rights separately in RELEASING.md.")
+    return version, expected, installed
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--seven-zip", default="7z.exe")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--metadata-only", action="store_true", help="check release inputs before compiling")
+    mode.add_argument("--runtime-references", nargs=2, type=Path, metavar=("PYTHON_ZIP", "WEBVIEW2_NUPKG"),
+                      help="compare the GNU build with local copies of the reviewed upstream archives")
+    args = parser.parse_args()
+    if args.metadata_only:
+        check_version()
+    else:
+        verify_unsigned(args.seven_zip, args.runtime_references)
 
 
 if __name__ == "__main__":

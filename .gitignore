@@ -13,6 +13,14 @@ build/
 dist/
 reports/
 
+# Private signing material stays outside the checkout.
+*.pfx
+*.p12
+*.pvk
+*.key
+*.pem
+*.snk
+
 # Local logs, including rotated logs
 *.log
 *.log.*
