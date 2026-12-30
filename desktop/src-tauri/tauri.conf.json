@@ -15,7 +15,10 @@
     "useLocalToolsDir": true,
     "targets": ["nsis"],
     "externalBin": ["binaries/sentry-engine"],
-    "resources": { "../node_modules/@fontsource-variable/inter/LICENSE": "Inter-LICENSE.txt" },
+    "resources": {
+      "../node_modules/@fontsource-variable/inter/LICENSE": "Inter-LICENSE.txt",
+      "../../dist/sentry-engine/sentry-runtime/": "sentry-runtime/"
+    },
     "icon": ["icons/icon.ico"],
     "windows": {
       "nsis": {

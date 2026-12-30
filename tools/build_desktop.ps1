@@ -12,7 +12,8 @@ try {
         throw 'Use a native Windows x64 Rust toolchain.'
     }
     $native = 'desktop\src-tauri'
-    $engine = 'dist\sentry-engine-x86_64-pc-windows-msvc.exe'
+    $engine = 'dist\sentry-engine\sentry-engine.exe'
+    $runtime = (Resolve-Path -LiteralPath 'dist\sentry-engine\sentry-runtime').Path
     $bin = New-Item -ItemType Directory -Force "$native\binaries"
     Copy-Item -LiteralPath $engine -Destination "$bin\sentry-engine-$triple.exe" -Force
     npm --prefix desktop test
@@ -27,7 +28,10 @@ try {
     if ((Get-FileHash $engine).Hash -ne (Get-FileHash "$out\sentry-engine.exe").Hash) {
         throw 'The bundled engine differs from the validated sidecar.'
     }
-    $files = @("$out\Sentry.exe","$out\sentry-engine.exe")
+    # Keep the runtime as a directory, including the nested grammar modules.
+    Copy-Item -LiteralPath $runtime -Destination $out -Recurse -Force
+    & "$PSScriptRoot\verify_runtime.ps1" -AppDirectory $out
+    $files = @("$out\Sentry.exe","$out\sentry-engine.exe","$out\sentry-runtime")
     if ($triple -eq 'x86_64-pc-windows-gnu') {
         Copy-Item -LiteralPath "$release\WebView2Loader.dll" -Destination $out -Force
         $files += "$out\WebView2Loader.dll"

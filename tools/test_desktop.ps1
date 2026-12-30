@@ -400,7 +400,7 @@ try {
     New-Item -ItemType Directory -Path $run,$app,$temp,$slow,$small,$partial | Out-Null
     if ($Installer) {
         # Verify the installer payload without changing this account's installation or registry.
-        & $SevenZip x "$root\dist\Sentry-Setup-x64.exe" "-o$app" Sentry.exe sentry-engine.exe WebView2Loader.dll Inter-LICENSE.txt | Out-Null
+        & $SevenZip x "$root\dist\Sentry-Setup-x64.exe" "-o$app" Sentry.exe sentry-engine.exe WebView2Loader.dll Inter-LICENSE.txt 'sentry-runtime\*' | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Installer extraction failed' }
         $payload = @('Sentry.exe','sentry-engine.exe','Inter-LICENSE.txt')
         $release = Join-Path $root 'desktop\src-tauri\target\release'
@@ -414,6 +414,7 @@ try {
     } else {
         Expand-Archive -LiteralPath "$root\dist\Sentry-windows-x64.zip" -DestinationPath $app
     }
+    & "$PSScriptRoot\verify_runtime.ps1" -AppDirectory $app
     # Static text only. Give the automation enough time to observe a live syntax worker.
     $text = "example = 'sample'" + [Environment]::NewLine
     foreach ($n in 1..100) {
@@ -440,14 +441,14 @@ try {
     Write-Output 'PASS Engine ready, history disabled'
     Start-FixtureScan $slow
     $null = Wait-SentryControl 'Inspecting files'
-    # The frozen runtime uses one bootloader and one engine process before
-    # starting a separate syntax worker. Only count this extracted copy.
+    # The installed runtime has one scanner and one isolated parser process.
+    # Only count this extracted copy.
     for ($i=0; $i -lt 80; $i++) {
         $engines = @(Get-FixtureProcess | Where-Object ProcessName -eq 'sentry-engine')
-        if ($engines.Count -ge 3) { break }
+        if ($engines.Count -ge 2) { break }
         Start-Sleep -Milliseconds 100
     }
-    if ($engines.Count -lt 3) { throw 'No live syntax worker observed' }
+    if ($engines.Count -lt 2) { throw 'No live syntax worker observed' }
     if (!(Get-ChildItem -LiteralPath $scanRoot -Directory -Filter 'sentry-scan-*')) { throw 'No isolated scan folder observed' }
     Invoke-SentryButton 'Cancel scan'
     $null = Wait-SentryControl 'Scan cancelled.*'
