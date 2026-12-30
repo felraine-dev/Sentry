@@ -1,9 +1,9 @@
 {
   "CPython": "3.14.7",
-  "Cargo.lock": "8618b7794ca185e3f489f29dd418043c8d88f13c0d3684c9f749cc8ebfe31630",
+  "Cargo.lock": "45b6f31df1a343f22b6c2243d99eda8af4860a90c36c3104e2e39d66bf5716c7",
   "gcc": "16.2.0",
   "notices_sha256": "1912eeaf3ccd77edddd75c5e92e89d419140abf4b3edd0d01bdcc4a6e534c8b6",
-  "package-lock.json": "a0205d51ccc685322cdc679729216358c3971ff25bcca5fe5931dafe07020f33",
+  "package-lock.json": "ab92ff7f67a730360d6d6e0da1afd5b6c16573812914d15cacff9372bc2debbb",
   "packaging": "26.4",
   "pyinstaller": "6.22.3",
   "runtime": {
