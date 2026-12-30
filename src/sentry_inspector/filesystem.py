@@ -46,18 +46,24 @@ def child_fd(parent, name, directory):
 
 
 def metadata(parent, name, identity=None, attributes=0):
-    validate_name(name)
     if os.name == "nt":
         try:
             win.check_attributes(attributes)
-            fd = win.child_fd(parent, name, directory=False, metadata_only=True)
+            # Only enumerated files qualify. Root components and directories
+            # keep their existing handle-based metadata checks.
+            info = None
+            if identity is not None and not attributes & stat.FILE_ATTRIBUTE_DIRECTORY:
+                info = win.file_metadata(parent, name)
+            if info is None:
+                fd = win.child_fd(parent, name, directory=False, metadata_only=True)
+                try:
+                    info = os.fstat(fd)
+                finally:
+                    os.close(fd)
         except win.UnsafeEntry as exc:
             raise Rejected(str(exc)) from None
-        try:
-            info = os.fstat(fd)
-        finally:
-            os.close(fd)
     else:
+        validate_name(name)
         info = os.stat(name, dir_fd=parent, follow_symlinks=False)
     checked(info)
     if identity is not None and identity != info.st_ino:
@@ -162,7 +168,7 @@ def read_file(parent, name, expected, maximum, account):
             chunks.append(chunk)
             remaining -= len(chunk)
         verify_file(os.fstat(fd), expected)
-        verify_file(metadata(parent, name), expected)
+        verify_file(metadata(parent, name, expected.st_ino), expected)
         return b"".join(chunks)
     finally:
         os.close(fd)
