@@ -87,3 +87,58 @@ def test_nsis_stages_only_reviewed_files(signing, tmp_path, sign, action):
             signing.nsis_script(change, source, app, files, sign)
     with pytest.raises(ValueError, match="Missing"):
         signing.nsis_script(TEMPLATE, source, app, files | {"extra.dll"}, sign)
+
+
+@pytest.mark.parametrize("fail", [True, False])
+def test_manifest_waits_for_final_verification(signing, tmp_path, monkeypatch, fail):
+    # Exercise orchestration only. Inert byte strings stand in for PE files.
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.setattr(signing, "DIST", tmp_path)
+    options = Namespace(sign=True, sign_tool=Path(__file__), thumbprint="0" * 40,
+                        timestamp_url="https://example.invalid", seven_zip=None, runtime_references=None)
+    data = {"Sentry.exe": b"__TAURI_BUNDLE_TYPE_VAR_UNK", "sentry-engine.exe": b"scanner",
+            "sentry-runtime/example.dll": b"unchanged"}
+    with ZipFile(tmp_path / signing.PORTABLE, "w") as z:
+        for name, contents in data.items():
+            z.writestr(name, contents)
+    (tmp_path / signing.SETUP).write_bytes(b"original")
+    portable = {n: sha256(b).hexdigest() for n, b in data.items()}
+    installed = {**portable, "Sentry.exe": sha256(signing.installer_binary(data["Sentry.exe"])).hexdigest()}
+    monkeypatch.setattr(signing, "verify_unsigned", lambda *_: ("0.0.0", portable, installed))
+    monkeypatch.setattr(signing, "check_windows_version", lambda *_: None)
+    events = []
+
+    def signature(env, action, path=None):
+        events.append((action, path.name if path else None))
+        if action == "Sign":
+            path.write_bytes(path.read_bytes() + b"-changed")
+        if action == "Verify" and path.name == signing.SETUP and fail:
+            raise ValueError("final verification failed")
+
+    def build(folder, source, desktop, expected, env, sign):
+        assert sign and expected["Sentry.exe"] == signing.digest(desktop)
+        assert expected["sentry-engine.exe"] == signing.digest(source / "sentry-engine.exe")
+        assert (source / "sentry-runtime/example.dll").read_bytes() == b"unchanged"
+        setup, uninstall = folder / "setup.exe", folder / "uninstall.exe"
+        setup.write_bytes(b"setup")
+        uninstall.write_bytes(b"uninstall")
+        return setup, uninstall
+
+    monkeypatch.setattr(signing, "authenticode", signature)
+    monkeypatch.setattr(signing, "build_installer", build)
+    monkeypatch.setattr(signing, "setup_files", lambda _, files, path: events.append(("check", path.read_bytes())))
+    manifest = work / "candidate/SHA256SUMS.txt"
+    if fail:
+        with pytest.raises(ValueError, match="final verification"):
+            signing.prepare(work, options)
+        assert not manifest.exists()
+    else:
+        signing.prepare(work, options)
+        assert manifest.read_text("ascii").splitlines() == signing.package_hashes(manifest.parent)
+    assert events[:7] == [
+        ("Preflight", None), ("Sign", "sentry-engine.exe"), ("Sign", "Sentry.exe"),
+        ("Sign", "Sentry.exe"), ("check", b"setup"), ("Sign", signing.SETUP), ("check", b"setup-changed"),
+    ]
+    assert events[-1] == ("Verify", signing.SETUP)
+    assert (tmp_path / signing.SETUP).read_bytes() == b"original"
