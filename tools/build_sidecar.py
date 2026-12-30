@@ -8,6 +8,8 @@ import sysconfig
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = "sentry-engine-x86_64-pc-windows-msvc"
+VC_RUNTIME = {"vcruntime140.dll", "vcruntime140_1.dll"}
+VC_PREFIXES = ("vcruntime", "msvcp", "msvcr", "concrt", "vccorlib", "vcomp")
 
 
 def runtime_binaries(entries, python, packages):
@@ -22,6 +24,12 @@ def runtime_binaries(entries, python, packages):
         if filename == "ucrtbase.dll" or filename.startswith("api-ms-win-"):
             continue
         path = Path(source).resolve(strict=True)
+        # Our reviewed copies are the two unmodified, app-local DLLs from
+        # CPython's root. A similarly named file elsewhere needs separate review.
+        if filename.startswith(VC_PREFIXES) or path.name.lower().startswith(VC_PREFIXES):
+            if (filename not in VC_RUNTIME or name.lower() != filename or
+                    path.parent != python.resolve() or path.name.lower() != filename):
+                raise ValueError(f"Unreviewed native dependency for {name}")
         if path.parent not in allowed and not (
             path.parent in grammars and filename.startswith("_binding.") and filename.endswith(".pyd")
         ):

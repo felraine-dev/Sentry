@@ -36,6 +36,28 @@ def test_reject_unreviewed_binary(tmp_path, source):
         list(runtime_binaries([(file.name, str(file), "BINARY")], tmp_path / "Python", tmp_path))
 
 
+def test_vc_runtime_requires_original_names_and_python_root(tmp_path):
+    python = tmp_path / "Python"
+    (python / "DLLs").mkdir(parents=True)
+    names = ("VCRUNTIME140.dll", "VCRUNTIME140_1.dll")
+    entries = []
+    for name in names:
+        (python / name).touch()
+        entries.append((name, str(python / name), "BINARY"))
+    assert list(runtime_binaries(entries, python, tmp_path)) == entries
+    for dest, src in [
+        ("VCRUNTIME140D.dll", "VCRUNTIME140D.dll"),
+        ("msvcp140.dll", "msvcp140.dll"),
+        (names[0], "DLLs/" + names[0]),
+        (names[0], names[1]),
+        ("renamed.dll", names[0]),
+        ("nested/" + names[0], names[0]),
+    ]:
+        (python / src).touch()
+        with pytest.raises(ValueError, match="Unreviewed native"):
+            list(runtime_binaries([(dest, str(python / src), "BINARY")], python, tmp_path))
+
+
 def test_notice_catalog_keeps_attributions_and_exact_sources(tmp_path):
     source = tmp_path / "example-1.crate"
     source.write_bytes(b"synthetic fixture")
