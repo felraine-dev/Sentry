@@ -1,5 +1,4 @@
 """Separate, explicitly approved enrichment of a completed offline report."""
-from . import osv
 from .filesystem import Rejected
 from .rules import BY_ID
 
@@ -7,6 +6,9 @@ from .rules import BY_ID
 def _candidates(report):
     """Index only validated coordinates. No path, manifest or spec crosses into lookup."""
     candidates = {}
+    if not report["dependencies"]:
+        return candidates
+    from . import osv
     for row in report["dependencies"]:
         if row["status"] != "unchecked":
             continue
@@ -24,6 +26,7 @@ def preview(report):
 
 def check_advisories(report, labels):
     """Validate every selection before making any request. Mutate a fresh scan once."""
+    from . import osv
     if "osv" in report or not labels or len(labels) > osv.MAX_COORDINATES:
         raise Rejected("invalid_osv_selection")
     candidates = _candidates(report)

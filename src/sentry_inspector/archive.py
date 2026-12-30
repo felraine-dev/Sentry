@@ -8,14 +8,13 @@ from zipfile import BadZipFile, ZipFile, ZipInfo, ZIP_DEFLATED, ZIP_STORED
 import zlib
 
 from .filesystem import Rejected
+from .limits import MAX_ENTRIES, MAX_INDEX
 
 # Bound the single-volume index before ZipFile allocates entries.
 END = struct.Struct("<4s4H2IH")
 LOCATOR = struct.Struct("<4sIQI")
 END64 = struct.Struct("<4sQ2H2I4Q")
 LOCAL = struct.Struct("<4s5H3I2H")
-MAX_INDEX = 160 * 1024 * 1024
-MAX_ENTRIES = 1_050_000
 CHUNK = 65536
 
 

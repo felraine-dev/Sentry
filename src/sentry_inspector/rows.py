@@ -1,7 +1,6 @@
 """Incremental inventory output. The desktop consumes tagged lines over its private pipe."""
 import json
 import sys
-from tempfile import SpooledTemporaryFile
 
 
 class RowError(RuntimeError):
@@ -12,6 +11,7 @@ class Rows:
     def __init__(self, stack, desktop):
         self.desktop = desktop
         if not desktop:
+            from tempfile import SpooledTemporaryFile
             self.streams = {tag: stack.enter_context(SpooledTemporaryFile(
                 max_size=1024 * 1024, mode="w+t", encoding="ascii", newline="\n"))
                 for tag in ("F", "S")}

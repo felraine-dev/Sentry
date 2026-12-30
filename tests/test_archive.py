@@ -171,15 +171,15 @@ def test_validate_all_paths_before_running_rules(monkeypatch):
 
 
 def test_file_limit_stops_before_extra_reads_and_preserves_findings(monkeypatch):
-    from sentry_inspector import scanner
+    from sentry_inspector import archive
     reads = []
-    original = scanner.read_member
+    original = archive.read_member
 
     def observe(stream, member, check):
         reads.append(member.path)
         return original(stream, member, check)
 
-    monkeypatch.setattr(scanner, "read_member", observe)
+    monkeypatch.setattr(archive, "read_member", observe)
     entries = [("root/doc.txt", "test\u202e"), ("root/other.txt", "extra"), ("root/last", "ok")]
     report = scan_snapshot(fixture(*entries), Limits(max_files=1))
     assert report["status"] == "partial"
@@ -199,8 +199,8 @@ def test_file_limit_stops_before_extra_reads_and_preserves_findings(monkeypatch)
     (("root/tail", "oversized"), "extracted_size_limit"),
 ])
 def test_reject_unsafe_archive_even_past_file_cap(monkeypatch, last, reason):
-    from sentry_inspector import scanner
-    monkeypatch.setattr(scanner, "read_member", lambda *args: pytest.fail("premature file read"))
+    from sentry_inspector import archive
+    monkeypatch.setattr(archive, "read_member", lambda *args: pytest.fail("premature file read"))
     buf = fixture(("root/first", "ok"), ("root/second", "ok"), last)
     with pytest.raises(Rejected, match=reason):
         scan_snapshot(buf, Limits(max_files=1, max_file_bytes=5, max_extracted_bytes=12))
@@ -208,7 +208,7 @@ def test_reject_unsafe_archive_even_past_file_cap(monkeypatch, last, reason):
 
 @pytest.mark.parametrize("method", [ZIP_STORED, ZIP_DEFLATED])
 def test_oversized_members_are_never_inflated_or_read(monkeypatch, method):
-    from sentry_inspector import scanner
+    from sentry_inspector import archive
     buf = fixture(("root/large.dat", "0123456789"), ("root/doc.txt", "\u202e"), method=method)
     members, _ = index(buf, max_file_bytes=3)
     with pytest.raises(Rejected, match="file_size_limit"):
@@ -219,7 +219,7 @@ def test_oversized_members_are_never_inflated_or_read(monkeypatch, method):
         reads.append(member.path)
         return read_member(stream, member, check)
 
-    monkeypatch.setattr(scanner, "read_member", observe)
+    monkeypatch.setattr(archive, "read_member", observe)
     report = scan_snapshot(buf, Limits(max_file_bytes=3))
     assert reads == ["doc.txt"]
     assert report["skipped"] == [{"path": "large.dat", "reason": "file_size_limit"}]

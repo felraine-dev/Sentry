@@ -5,12 +5,8 @@ from dataclasses import asdict
 import json
 import sys
 
-from .advisories import check_advisories, preview
-from .filesystem import Rejected
-from .github import scan_github
+from .limits import DOWNLOAD_SECONDS, PROFILES, Limits
 from .rules import RULES
-from .rows import Rows, RowError
-from .scanner import DOWNLOAD_SECONDS, PROFILES, Limits, SCHEMA_VERSION, scan
 
 
 def quoted(value):
@@ -112,6 +108,10 @@ def main(argv=None):
 
 
 def inspect_target(args, stack):
+    from .filesystem import Rejected
+    from .rows import Rows, RowError
+    from .scanner import SCHEMA_VERSION, scan
+
     snapshot_files = None
 
     def event(stage, files=0, **transfer):
@@ -131,6 +131,7 @@ def inspect_target(args, stack):
         rows = Rows(stack, args.desktop_rows)
         kwargs = dict(progress=progress, sink=rows.append, exclude_generated=args.exclude_generated)
         if args.action == "github":
+            from .github import scan_github
             seconds = args.max_download_seconds
             if seconds is None and args.profile:
                 seconds = DOWNLOAD_SECONDS[args.profile]
@@ -140,8 +141,10 @@ def inspect_target(args, stack):
         if args.profile:
             report["profile"] = args.profile
         if args.osv_preview:
+            from .advisories import preview
             report["osv_preview"] = preview(report)
         elif args.osv:
+            from .advisories import check_advisories
             if progress:
                 progress("advisories", report["coverage"]["files_found"])
             check_advisories(report, args.osv)

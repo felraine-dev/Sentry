@@ -5,8 +5,6 @@ import re
 
 from .dependencies import npm_dependencies
 from .agent_rules import instructions
-from . import agent_config
-from .python_dependencies import pyproject, requirements
 
 MAX_LINE = 16384
 # SEC001 needs at most a four-character token prefix, 255 token characters
@@ -293,11 +291,14 @@ def inspect_text(item, text, emit, check_time, record, worker):
         return inspect_syntax(language, text, emit, worker) or incomplete
     filename = item["path"].split("/")[-1].lower()
     if filename == "requirements.txt":
+        from .python_dependencies import requirements
         return requirements(text, record, check_time) or incomplete
     if filename == "pyproject.toml":
+        from .python_dependencies import pyproject
         return pyproject(text, record, check_time) or incomplete
     kind = item.get("agent_kind")
     if kind in {"mcp", "claude-settings", "codex-settings"}:
+        from . import agent_config
         if len(text) > agent_config.LIMIT:
             return "agent_config_limit"
 
