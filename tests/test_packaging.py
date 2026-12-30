@@ -69,3 +69,25 @@ def test_changed_inventory_requires_review(tmp_path):
     with pytest.raises(ValueError, match="Review"):
         review({"dependency": "2"}, path, False)
     assert "Do not distribute" in review({"dependency": "2"}, path, True)
+
+
+def test_portable_contents_must_match_exactly(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(TOOLS))
+    verify = run_path(str(TOOLS / "verify_release.py"))
+    path = tmp_path / "package.zip"
+    with ZipFile(path, "w") as archive:
+        archive.writestr("THIRD-PARTY-NOTICES.txt", b"notice")
+        archive.writestr("sentry-runtime/library.dll", b"test")
+    files = {"THIRD-PARTY-NOTICES.txt": sha256(b"notice").hexdigest(),
+             "sentry-runtime/library.dll": sha256(b"test").hexdigest()}
+    verify["portable_files"](path, files)
+    with pytest.raises(ValueError, match="missing"):
+        verify["portable_files"](path, {**files, "THIRD-PARTY-SOURCES.zip": "missing"})
+    with pytest.raises(ValueError, match="mismatch"):
+        verify["portable_files"](path, {**files, "THIRD-PARTY-NOTICES.txt": "modified"})
+    with ZipFile(path, "a") as archive:
+        archive.writestr("unexpected.dll", b"test")
+    with pytest.raises(ValueError, match="Unexpected"):
+        verify["portable_files"](path, files)
+    with pytest.raises(ValueError, match="Duplicate"):
+        verify["check_names"](["item", "item"], {"item"})
