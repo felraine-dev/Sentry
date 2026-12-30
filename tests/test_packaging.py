@@ -86,6 +86,42 @@ def test_runtime_checks_require_original_dlls_and_complete_notices(tmp_path, mon
         release.check_runtime(files, text, tmp_path)
 
 
+def test_offline_runtime_references(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(TOOLS))
+    import verify_release as release
+
+    python = tmp_path / "python.zip"
+    webview = tmp_path / "webview.nupkg"
+    with ZipFile(python, "w") as archive:
+        archive.writestr("vcruntime140.dll", b"runtime")
+        archive.writestr("_example.pyd", b"extension")
+        archive.writestr("LICENSE.txt", b"Python\r\nterms")
+    with ZipFile(webview, "w") as archive:
+        archive.writestr("runtimes/win-x64/native/WebView2Loader.dll", b"loader")
+        archive.writestr("LICENSE.txt", b"SDK   \r\nlicense")
+        archive.writestr("NOTICE.txt", b"SDK notice")
+    monkeypatch.setattr(release, "PYTHON_ZIP", release.digest(python))
+    monkeypatch.setattr(release, "WEBVIEW_NUPKG", release.digest(webview))
+    files = {"sentry-runtime/VCRUNTIME140.dll": sha256(b"runtime").hexdigest(),
+             "sentry-runtime/_example.pyd": sha256(b"extension").hexdigest(),
+             "sentry-runtime/tree_sitter/_binding.pyd": "separately reviewed",
+             "WebView2Loader.dll": sha256(b"loader").hexdigest()}
+    text = "Python\nterms\nSDK\nlicense\nSDK notice"
+    check = release.check_runtime_references
+    check(files, text, python, webview)
+    for name in ("sentry-runtime/VCRUNTIME140.dll", "sentry-runtime/_example.pyd",
+                 "sentry-runtime/extra.dll", "WebView2Loader.dll"):
+        with pytest.raises(ValueError, match="mismatch"):
+            check({**files, name: "changed"}, text, python, webview)
+    for word in ("terms", "license", "notice"):
+        with pytest.raises(ValueError, match="mismatch"):
+            check(files, text.replace(word, ""), python, webview)
+    for archive in (webview, python):
+        archive.write_bytes(b"invalid archive")
+        with pytest.raises(ValueError, match=f"Unrecognized reference archive {archive.name}"):
+            check(files, text, python, webview)
+
+
 def test_installer_requires_download_only_webview2(monkeypatch):
     monkeypatch.syspath_prepend(str(TOOLS))
     import verify_release as release

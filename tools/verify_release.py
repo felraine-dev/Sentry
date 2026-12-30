@@ -1,6 +1,7 @@
 """Compare our trusted, unsigned Windows packages with their reviewed build inputs."""
 import argparse
 from hashlib import sha256
+from io import BytesIO
 import json
 from pathlib import Path
 import re
@@ -23,6 +24,10 @@ PLUGINS = {"nsDialogs.dll", "System.dll", "NSISdl.dll", "StartMenu.dll",
            "nsis_tauri_utils.dll", "modern-wizard.bmp"}
 # Normalize checkout line endings before comparing the approved license text.
 MIT_SHA256 = "d73fe510bff72a80ba509b2bedc8dcc1c1490c633bfa0feb3a4201917bccf67c"
+# Python 3.14.7 embeddable x64 and Microsoft.Web.WebView2 1.0.3800.47.
+# Review the upstream releases and notices before changing either reference.
+PYTHON_ZIP = "d297e5ff019966817ad8502465176139f2d3d840fa4ed84b13bed399a6ab1f15"
+WEBVIEW_NUPKG = "56c9f26bdd07916a2d1949fb58a5c7e434dfa1173577dca879206050c4e718db"
 
 
 def check_version():
@@ -112,6 +117,37 @@ def check_runtime(expected, notices, python):
         require(document and document in notices, f"Missing {name} in package notices")
 
 
+def reference_archive(path, checksum):
+    data = path.read_bytes()
+    require(sha256(data).hexdigest() == checksum, f"Unrecognized reference archive {path.name}")
+    return ZipFile(BytesIO(data))
+
+
+def check_runtime_references(expected, notices, python_zip, webview_nupkg):
+    """Compare package hashes and notices with pinned upstream archives offline."""
+    with reference_archive(python_zip, PYTHON_ZIP) as archive:
+        names = {name.casefold(): name for name in archive.namelist()}
+        # CPython supplies the top-level native files. Grammar wheels live in subfolders.
+        native = {path: checksum for path, checksum in expected.items()
+                  if re.fullmatch(r"sentry-runtime/[^/]+\.(dll|pyd)", path, re.I)}
+        require(native, "No native CPython files to compare")
+        for path, checksum in native.items():
+            name = names.get(Path(path).name.casefold())
+            require(name and sha256(archive.read(name)).hexdigest() == checksum,
+                    f"CPython archive mismatch for {path}")
+        license_text = archive.read("LICENSE.txt").decode("utf-8-sig").replace("\r\n", "\n").strip()
+        require(license_text in notices, "CPython archive license mismatch")
+    with reference_archive(webview_nupkg, WEBVIEW_NUPKG) as archive:
+        loader = archive.read("runtimes/win-x64/native/WebView2Loader.dll")
+        require(sha256(loader).hexdigest() == expected.get("WebView2Loader.dll"),
+                "WebView2 SDK loader mismatch")
+        for name in ("LICENSE.txt", "NOTICE.txt"):
+            lines = archive.read(name).decode("utf-8-sig").splitlines()
+            require("\n".join(line.rstrip() for line in lines).strip() in notices,
+                    f"WebView2 SDK {name} mismatch")
+    print(f"PASS {len(native)} native CPython files, WebView2 loader and upstream notices")
+
+
 def check_installer_script(script):
     lines = {line.strip() for line in script.splitlines()}
     require('SetCompressor /SOLID "zlib"' in lines, "Review NSIS compression terms")
@@ -140,7 +176,10 @@ def setup_files(seven, expected):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--seven-zip", default="7z.exe")
-    parser.add_argument("--metadata-only", action="store_true", help="check release inputs before compiling")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--metadata-only", action="store_true", help="check release inputs before compiling")
+    mode.add_argument("--runtime-references", nargs=2, type=Path, metavar=("PYTHON_ZIP", "WEBVIEW2_NUPKG"),
+                      help="compare the GNU build with local copies of the reviewed upstream archives")
     args = parser.parse_args()
     version = check_version()
     if args.metadata_only:
@@ -171,6 +210,10 @@ def main():
     notices = read(ROOT / "build/release" / NOTICE)
     check_runtime(expected, notices, Path(sys.base_prefix))
     print("PASS Visual C++ files from CPython, Windows license and WebView2 notices")
+    if args.runtime_references:
+        check_runtime_references(expected, notices, *args.runtime_references)
+    else:
+        print("Upstream archive comparison skipped. Supply --runtime-references to include it.")
     portable_files(DIST / PORTABLE, expected)
     print(f"PASS Portable ZIP contains exactly {len(expected)} verified files")
     # Tauri stamps NSIS into the unbundled executable while constructing the installer.
