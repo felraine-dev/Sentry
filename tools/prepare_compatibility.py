@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import shutil
 import sys
 from tempfile import TemporaryDirectory
@@ -12,6 +13,53 @@ from verify_release import (DIST, PORTABLE, ROOT, SETUP, digest, package_hashes,
                             read, require, setup_files, verify_unsigned)
 
 RUNNER = "test_windows.ps1"
+MATRIX = {(os_name, layout) for os_name in ("Windows10", "Windows11")
+          for layout in ("portable", "installed")}
+
+
+def check_results(kit, manifest, checksum):
+    """Review matching reports as evidence. No test record authorizes publication."""
+    passed, failed = set(), set()
+    development = invalid = 0
+    for path in sorted(kit.glob("result-*.json")):
+        try:
+            if path.stat().st_size > 16384:
+                raise ValueError
+            run = json.loads(read(path))
+            key = run["target"], run["package"]
+            build = run["build"]
+            if (key not in MATRIX or type(build) is not int or
+                    not (build == 19045 if key[0] == "Windows10" else build >= 22000) or
+                    run["manifest"].lower() != checksum or run["signed"] is not manifest["signed"] or
+                    any(run[k] != manifest[k] for k in ("schema", "version", "zip", "setup")) or
+                    run["environment"] not in ("Development", "Disposable") or
+                    run["status"] not in ("passed", "failed")):
+                raise ValueError
+            if run["status"] == "passed" and (
+                    run["stage"] != "complete" or not re.fullmatch(r"\d+(\.\d+){3}", run["webview2"])
+                    or not any(map(int, run["webview2"].split(".")))):
+                raise ValueError
+            if run["environment"] == "Development":
+                development += 1
+            elif run["status"] == "failed":
+                failed.add(key)
+            else:
+                passed.add(key)
+        except (OSError, KeyError, TypeError, AttributeError, ValueError):
+            invalid += 1
+    print(f"Development reports excluded from disposable coverage: {development}")
+    print(f"Invalid or mismatched reports requiring review: {invalid}")
+    for key in sorted(MATRIX):
+        status = "failure recorded" if key in failed else "passed" if key in passed else "missing"
+        print(f"{key[0]} {key[1]}: {status}")
+    if not manifest["signed"]:
+        print("HOLD Unsigned preview. Signed compatibility coverage remains open.")
+        return False
+    if failed or invalid or passed != MATRIX:
+        print("HOLD Signed smoke test coverage is incomplete or requires review.")
+        return False
+    print("Signed smoke reports present. Independently review image provenance, interactive tests and approvals.")
+    return True
 
 
 def signed_payload(folder, version, portable, installed):
@@ -29,7 +77,7 @@ def signed_payload(folder, version, portable, installed):
     return targets["uninstall.exe"]
 
 
-def build_kit(seven, signed):
+def build_kit(seven, signed, check=False):
     version, portable, installed = verify_unsigned(seven)
     source = ROOT / "build/signing/signed" if signed else DIST
     uninstaller = signed_payload(source, version, portable, installed) if signed else None
@@ -64,12 +112,18 @@ def build_kit(seven, signed):
         print(f"Private compatibility kit in {destination}")
         print(f"Runner SHA256 {manifest['runner']}")
         print(f"Manifest SHA256 {checksum}")
-        print("Keep the hashes independently. No clean-machine result has been recorded.")
+        if check:
+            return check_results(destination, manifest, checksum)
+        print("Keep the hashes independently. Kit preparation does not test an OS.")
+        return True
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seven-zip", default="7z.exe")
     parser.add_argument("--signed", action="store_true", help="use the separate signed candidate")
+    parser.add_argument("--check-results", action="store_true",
+                        help="exit 1 unless matching signed disposable smoke reports cover both OS targets")
     args = parser.parse_args()
-    build_kit(args.seven_zip, args.signed)
+    if not build_kit(args.seven_zip, args.signed, args.check_results):
+        sys.exit(1)
