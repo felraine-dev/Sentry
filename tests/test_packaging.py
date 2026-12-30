@@ -189,6 +189,24 @@ def test_changed_inventory_requires_review(tmp_path):
     assert "Do not distribute" in review({"dependency": "2"}, path, True)
 
 
+def test_windows_imports_must_resolve_without_developer_tools(monkeypatch):
+    monkeypatch.syspath_prepend(str(TOOLS))
+    import verify_release as release
+
+    files = {"webview2loader.dll", "sentry-runtime/python314.dll"}
+    desktop, python = "Sentry.exe", "sentry-runtime/_ssl.pyd"
+    release.check_imports(desktop, 0x8664, {"kernel32.dll", "webview2loader.dll"}, files)
+    release.check_imports(python, 0x8664, {"api-ms-win-crt-stdio-l1-1-0.dll", "python314.dll"}, files)
+    release.check_imports(release.SETUP, 0x14C, {"shell32.dll"}, files)
+    for name, module in [(desktop, "libwinpthread-1.dll"), (python, "vcruntime140d.dll"),
+                         (desktop, "python314.dll"), (python, "api-ms-win-unknown.dll"),
+                         (release.SETUP, "webview2loader.dll")]:
+        with pytest.raises(ValueError, match="Review dependency"):
+            release.check_imports(name, 0x14C if name == release.SETUP else 0x8664, {module}, files)
+    with pytest.raises(ValueError, match="architecture"):
+        release.check_imports(python, 0x14C, set(), files)
+
+
 def test_installer_identity_set_before_signing(monkeypatch):
     monkeypatch.syspath_prepend(str(TOOLS))
     import verify_release as release

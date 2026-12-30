@@ -28,6 +28,19 @@ MIT_SHA256 = "d73fe510bff72a80ba509b2bedc8dcc1c1490c633bfa0feb3a4201917bccf67c"
 # Review the upstream releases and notices before changing either reference.
 PYTHON_ZIP = "d297e5ff019966817ad8502465176139f2d3d840fa4ed84b13bed399a6ab1f15"
 WEBVIEW_NUPKG = "56c9f26bdd07916a2d1949fb58a5c7e434dfa1173577dca879206050c4e718db"
+# Imported by the reviewed Windows build. Never resolve dependencies using the
+# developer's PATH, which can hide an accidental dependency on build tools.
+WINDOWS_DLLS = {name + ".dll" for name in (
+    "advapi32 bcrypt bcryptprimitives comctl32 combase crypt32 dwmapi gdi32 imm32 "
+    "iphlpapi kernel32 msimg32 ntdll ole32 oleaut32 propsys rpcrt4 shell32 shlwapi "
+    "user32 userenv version ws2_32"
+).split()}
+API_CONTRACTS = {"api-ms-win-" + name + ".dll" for name in (
+    "core-path-l1-1-0", "core-synch-l1-2-0", "core-winrt-error-l1-1-0"
+)} | {"api-ms-win-crt-" + name + "-l1-1-0.dll" for name in (
+    "conio convert environment filesystem heap locale math private process "
+    "runtime stdio string time utility"
+).split()}
 
 
 def check_version():
@@ -79,6 +92,38 @@ def check_windows_version(path, version):
         copyright_line = read(ROOT / "LICENSE").splitlines()[2].encode()
         require(all(t.get(b"LegalCopyright") == copyright_line for t in tables),
                 f"Wrong copyright attribution on {path.name}")
+
+
+def check_imports(name, machine, imports, payload):
+    # The NSIS launcher is x86. The actual application and runtime must be x64.
+    require(machine == (0x14C if name == SETUP else 0x8664), f"Wrong Windows architecture for {name}")
+    folder = "sentry-runtime/" if name.startswith("sentry-runtime/") else ""
+    for module in imports:
+        if module in WINDOWS_DLLS or module in API_CONTRACTS:
+            continue
+        require(name != SETUP and folder + module in payload and re.fullmatch(r"[\w.-]+\.dll", module),
+                f"Review dependency {module} imported by {name}")
+
+
+def check_native_dependencies(expected, app, engine):
+    """Review regular and delay imports as data. Clean OS tests still cover API availability."""
+    import pefile
+    files = {SETUP: DIST / SETUP, "Sentry.exe": app, "sentry-engine.exe": engine / "sentry-engine.exe"}
+    for name in expected:
+        if name.endswith((".dll", ".pyd")):
+            files[name] = engine / name if "/" in name else app.parent / name
+    payload = {name.lower() for name in expected}
+    for name, path in files.items():
+        if name != SETUP:
+            require(digest(path) == expected[name], f"Unexpected native file {name}")
+        with pefile.PE(str(path), fast_load=True) as image:
+            image.parse_data_directories([pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"],
+                                          pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT"]])
+            imports = {entry.dll.decode("ascii").lower()
+                       for table in ("DIRECTORY_ENTRY_IMPORT", "DIRECTORY_ENTRY_DELAY_IMPORT")
+                       for entry in getattr(image, table, [])}
+            check_imports(name, image.FILE_HEADER.Machine, imports, payload)
+    print(f"PASS Architecture and DLL import checks on {len(files)} Windows binaries")
 
 
 def check_names(names, expected):
@@ -210,6 +255,7 @@ def verify_unsigned(seven, references=None):
     for file in (engine / "sentry-runtime").rglob("*"):
         if file.is_file():
             expected[file.relative_to(engine).as_posix()] = digest(file)
+    check_native_dependencies(expected, app, engine)
     notices = read(ROOT / "build/release" / NOTICE)
     check_runtime(expected, notices, Path(sys.base_prefix))
     print("PASS Visual C++ files from CPython, Windows license and WebView2 notices")
