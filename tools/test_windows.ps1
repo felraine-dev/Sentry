@@ -22,8 +22,13 @@ function Assert-Hash([string]$File, [string]$Expected) {
 }
 
 function Assert-Publisher([string]$File) {
-    if (!$manifest.signed) { return }
     $auth = Get-AuthenticodeSignature -LiteralPath $File
+    if (!$manifest.signed) {
+        if ($auth.Status -ne 'NotSigned') {
+            throw 'Unexpected signature state for an unsigned Sentry executable.'
+        }
+        return
+    }
     if ($auth.Status -ne 'Valid' -or $auth.SignatureType -ne 'Authenticode' -or
         !$auth.TimeStamperCertificate -or $auth.SignerCertificate.Thumbprint -ne $PublisherThumbprint) {
         throw 'Publisher or timestamp verification failed.'
@@ -149,7 +154,8 @@ try {
     if (!$result.webview2) { throw 'WebView2 is missing. Record the prerequisite case separately.' }
     $result.status = 'passed'
     $result.stage = 'complete'
-    Write-Output "PASS $Target build $build, $variant, $($files.Count) payload hashes, WebView2 registration and RUN002"
+    $mode = if ($manifest.signed) { 'signed' } else { 'unsigned' }
+    Write-Output "PASS $Target build $build, $mode $variant, $($files.Count) payload hashes, WebView2 registration and RUN002"
 } finally {
     $dir = Get-Item -LiteralPath $work
     if ($dir.Parent.FullName -ne $kit -or $dir.Name -ne "work-$id" -or

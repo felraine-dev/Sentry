@@ -4,7 +4,7 @@ Private test material for the publisher's own machines. Keep the kit and results
 
 ## Prepare and check the kit
 
-On the trusted build machine run `.\.venv\Scripts\python.exe -I -B tools\prepare_compatibility.py` after verifying the unsigned release. Supply `--seven-zip` if needed. For a signed run, use `--signed` with the matching unsigned build and local signing record present. Preserve the two hashes printed at preparation time in a separate trusted record. The kit contains the unmodified installer, portable ZIP, manifest, test script and this guide. Never use a kit from an untrusted repository.
+On the trusted build machine run `.\.venv\Scripts\python.exe -I -B tools\prepare_compatibility.py` after verifying the unsigned release. Supply `--seven-zip` if needed. Use the default unsigned kit for the first beta, version 0.2.0. For a future signed release, use `--signed` with the matching unsigned build and local signing record present. Preserve the two hashes printed at preparation time in a separate trusted record. The kit contains the unmodified installer, portable ZIP, manifest, test script and this guide. Never use a kit from an untrusted repository.
 
 Use a disposable Windows client snapshot under a standard user account with no Sentry installation, prior app data, Python, Node, Rust or developer tools. Copy the whole kit to a short, writable, local NTFS path on the test machine. Keep the build machine's folders disconnected while running the tests. Record the image identifier, edition, patch level and snapshot state separately. Use 64-bit Windows PowerShell 5.1 or PowerShell 7. Keep security controls enabled.
 
@@ -26,7 +26,7 @@ After manually installing Sentry, repeat the command with `-Installed`. It verif
 
 ## Interactive release matrix
 
-Repeat on both Windows families. Use a supported servicing arrangement for [Windows 10](https://learn.microsoft.com/en-us/lifecycle/products/windows-10-home-and-pro). Test the actual signed candidate for release approval. Use only harmless local fixtures and the publisher's verified upgrade baseline. Disconnect networking unless testing the Microsoft bootstrapper. Restore the snapshot between scenarios.
+Repeat on both Windows families. Use a supported servicing arrangement for [Windows 10](https://learn.microsoft.com/en-us/lifecycle/products/windows-10-home-and-pro). Test the exact installer and ZIP intended for distribution. Use only harmless local fixtures and the publisher's verified upgrade baseline. Disconnect networking unless testing the Microsoft bootstrapper. Restore the snapshot between scenarios.
 
 | Scenario | Expected evidence |
 | --- | --- |
@@ -35,6 +35,6 @@ Repeat on both Windows families. Use a supported servicing arrangement for [Wind
 | Upgrade and repair | Use a trusted earlier version. Enable history and save a synthetic scan. Start the upgrade with Sentry open. Test cancel and retry, version choices, shortcut targets, prior history and a new scan. Verify rollback choices separately. Confirm a same-version repair restores a missing grammar in the disposable image. |
 | Missing WebView2 | Where a clean image genuinely lacks the runtime, record the initial registry state, portable behavior, offline setup failure and online bootstrapper recovery. Verify the runtime and app after setup. Check update mode separately. Windows 11 normally includes WebView2. Never remove a system runtime or falsify registration. Record an unavailable scenario explicitly. |
 | Uninstall from Settings | Verify both choices on independent runs. Check default retention after reinstall, explicit removal of synthetic history and settings, unrelated files left intact, and removal of registration, shortcuts and the app. |
-| Final identity | Match the approved hashes and signer on setup, both desktop variants, scanner and installed uninstaller. Record timestamps and security prompts. Verify exit and cleanup after use. |
+| Final identity | Compare the setup and ZIP hashes to the independent release record. Confirm the expected signature state of Sentry's setup, both desktops, scanner and uninstaller. For signed runs also check the approved signer and timestamps. Record security prompts or blocks without disabling protections. Verify exit and cleanup after use. |
 
-Keep the final decision separate. Collect actual signed results from both OS families, review warnings and unresolved cases, and confirm publisher, redistribution and publication approvals. The kit does not grant any release permission.
+Collect installed and portable results from both OS families for the same candidate. The unsigned first beta needs all four results. An OS block is an unresolved compatibility issue. Confirm publisher, redistribution and publication approvals independently. The kit does not grant release permission.

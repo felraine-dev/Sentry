@@ -71,12 +71,16 @@ def check_version():
     return version
 
 
-def check_windows_version(path, version):
+def check_windows_version(path, version, *, unsigned=False):
     # pefile is installed with the Windows PyInstaller build tools. Read resources
     # directly so verification never starts a packaged executable.
     import pefile
     numeric = (*map(int, version.split(".")), 0)
     with pefile.PE(str(path), fast_load=True) as image:
+        if unsigned:
+            certificate = image.OPTIONAL_HEADER.DATA_DIRECTORY[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]]
+            require(not certificate.Size and not certificate.VirtualAddress,
+                    f"Expected an unsigned Sentry build input for {path.name}")
         image.parse_data_directories([pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]])
         fixed = image.VS_FIXEDFILEINFO[0]
         tables = [table.entries for group in image.FileInfo for entry in group
@@ -239,8 +243,8 @@ def verify_unsigned(seven, references=None):
     app = NATIVE / "target/release/sentry-desktop.exe"
     for path in (app, DIST / SETUP, DIST / "sentry-engine/sentry-engine.exe",
                  DIST / "sentry-engine-x86_64-pc-windows-msvc.exe"):
-        check_windows_version(path, version)
-    print(f"PASS Windows version {version} and copyright on all four executables")
+        check_windows_version(path, version, unsigned=True)
+    print(f"PASS Unsigned Windows inputs, version {version} and copyright on all four Sentry executables")
     expected = {
         "Sentry.exe": digest(app),
         "LICENSE.txt": digest(ROOT / "LICENSE"),
