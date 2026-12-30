@@ -1,12 +1,32 @@
 """Build the desktop runtime and standalone Windows CLI from one trusted checkout."""
 from importlib.metadata import version
+import os
 from pathlib import Path
 import subprocess
 import sys
 import sysconfig
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = "sentry-engine-x86_64-pc-windows-msvc"
+CLI = "sentry-engine-x86_64-pc-windows-msvc"
+
+
+def runtime_binaries(entries, python, packages):
+    """Keep only CPython and the reviewed grammar wheels, never ambient PATH DLLs."""
+    allowed = {python.resolve(), (python / "DLLs").resolve()}
+    grammars = {packages / ("tree_sitter" + suffix) for suffix in
+                ("", "_python", "_javascript", "_typescript", "_bash", "_powershell")}
+    for name, source, kind in entries:
+        filename = Path(name).name.lower()
+        # Windows 10+ supplies the UCRT and API sets. PyInstaller otherwise
+        # picks these up from arbitrary applications in the builder's PATH.
+        if filename == "ucrtbase.dll" or filename.startswith("api-ms-win-"):
+            continue
+        path = Path(source).resolve(strict=True)
+        if path.parent not in allowed and not (
+            path.parent in grammars and filename.startswith("_binding.") and filename.endswith(".pyd")
+        ):
+            raise ValueError(f"Unreviewed native dependency for {name}")
+        yield name, source, kind
 
 
 def main():
@@ -16,22 +36,17 @@ def main():
         raise SystemExit("Install the pinned build extra first.")
     build = ROOT / "build" / "sidecar"
     build.mkdir(parents=True, exist_ok=True)
-    # Desktop scans launch fresh processes. Ship their runtime alongside the
-    # executable so each scan doesn't have to extract the same libraries.
-    for name, layout in (
-        ("sentry-engine", ["--onedir", "--contents-directory", "sentry-runtime"]),
-        (BINARY, ["--onefile"]),
-    ):
-        subprocess.run([
-            sys.executable, "-I", "-B", "-m", "PyInstaller", *layout, "--console",
-            "--noupx", "--noconfirm", "--log-level", "WARN", "--name", name,
-            "--paths", str(ROOT / "src"), "--specpath", str(build),
-            "--workpath", str(build / "work"), "--distpath", str(ROOT / "dist"),
-            "--exclude-module", "pytest", "--exclude-module", "tkinter",
-            str(ROOT / "sentry.py"),
-        ], cwd=ROOT, check=True)
+    python = Path(sys.base_prefix)
+    search = [python, python / "DLLs", Path(os.environ["SystemRoot"]) / "System32"]
+    env = dict(os.environ, PATH=os.pathsep.join(map(str, search)),
+               PYINSTALLER_CONFIG_DIR=str(build / "cache"))
+    subprocess.run([
+        sys.executable, "-I", "-B", "-m", "PyInstaller", "--noconfirm", "--clean",
+        "--log-level", "WARN", "--workpath", str(build / "work"),
+        "--distpath", str(ROOT / "dist"), str(ROOT / "tools" / "sidecars.spec"),
+    ], cwd=ROOT, env=env, check=True)
     print(ROOT / "dist" / "sentry-engine" / "sentry-engine.exe")
-    print(ROOT / "dist" / (BINARY + ".exe"))
+    print(ROOT / "dist" / (CLI + ".exe"))
 
 
 if __name__ == "__main__":
