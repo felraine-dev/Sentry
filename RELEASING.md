@@ -62,6 +62,8 @@ Use [the offline archive comparison](release/MICROSOFT-RUNTIME.md#reproduce-the-
 
 Only the two Windows desktop packages are candidates. Keep the CLI, individual DLLs, development and staging folders, source trees under build, logs, scans and benchmarks out of the release. The standalone CLI lacks its own accompanying notice bundle.
 
+Follow the [Windows signing guide](release/WINDOWS-SIGNING.md) to rehearse packaging without credentials. The default rehearsal checks both desktop variants, the shared scanner, the uninstaller and setup in a temporary workspace. Keep the unsigned build in `dist` separate from any future signed candidate.
+
 ## 3. Check redistribution
 
 | Area | Material and checks |
@@ -84,5 +86,7 @@ The [supplemental notice sources](release/README.md) identify versions and upstr
 - [ ] Confirm and test how distributors and external users agree to any required Microsoft protections for both the installer and direct ZIP downloads.
 - [ ] Confirm the publisher and review [release notes](RELEASE_NOTES.md), license scope and distribution rights for the exact public candidate.
 - [ ] Validate a real signed upgrade on clean Windows 10 and 11 x64 systems with and without WebView2. Check the installer language and version prompts, app-open handling, shortcuts, scanner startup, history migration, uninstall choices and cleanup. Test portable use in a fresh folder as a standard user.
-- [ ] Sign and timestamp the intended release with the approved publisher identity. The current build uses `--no-sign`. Establish a signing workflow that verifies inner executables and the final installer, repeats package checks accounting for signatures and regenerates checksums **after** signing. Verify the final signatures and checksums independently.
+- [x] Rehearse isolated ZIP and NSIS packaging for 0.2.0 and test the signature verifier against signed and unsigned files.
+- [ ] Confirm the publisher certificate, key provider and timestamp endpoint. Run the [identity preflight](release/WINDOWS-SIGNING.md#before-approving-a-live-run) on the trusted signing machine.
+- [ ] Sign and timestamp the approved release. Independently verify the final installer, installed and portable executables, uninstaller and new checksums. Use the signed output only. The normal desktop build uses `--no-sign`.
 - [ ] Obtain approval for the destination, visibility and publication. Supply the two final packages, their updated checksum list and release notes. Confirm the downloaded bytes match the approved artifacts. Never attach a development build or the entire dist folder.

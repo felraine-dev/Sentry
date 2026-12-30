@@ -4,7 +4,7 @@
 
 Sentry is a local-first repository inspector for developers deciding what to review before an install. Inspect a local directory offline or explicitly request a public GitHub snapshot. Analysis runs on your machine without executing repository code. A report with zero findings does not establish safety.
 
-See the [private Windows 0.2.0 release notes](RELEASE_NOTES.md) for installation, updating and known limitations. Maintainers can follow the [release and redistribution checklist](RELEASING.md).
+See the [private Windows 0.2.0 release notes](RELEASE_NOTES.md) for installation, updating and known limitations. Maintainers can follow the [release and redistribution checklist](RELEASING.md) and [Windows signing guide](release/WINDOWS-SIGNING.md).
 
 ## License
 
