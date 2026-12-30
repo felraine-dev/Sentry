@@ -1,5 +1,6 @@
 """Offline regression checks for the Windows packaging tools."""
 from hashlib import sha256
+import json
 from pathlib import Path
 from runpy import run_path
 from zipfile import ZipFile
@@ -106,3 +107,42 @@ def test_portable_contents_must_match_exactly(tmp_path, monkeypatch):
         verify["portable_files"](path, files)
     with pytest.raises(ValueError, match="Duplicate"):
         verify["check_names"](["item", "item"], {"item"})
+
+
+@pytest.mark.parametrize(("file", "change", "error"), [
+    ("desktop/package-lock.json", "root-version", "Inconsistent"),
+    ("desktop/package.json", "public", "publication flags"),
+    ("desktop/src-tauri/tauri.conf.json", "license", "license metadata"),
+    ("pyproject.toml", "too-large", "numeric Windows"),
+    ("LICENSE", "truncate", "copyright"),
+    ("src/sentry_inspector/__init__.py", "mismatch", "scanner version"),
+])
+def test_release_preflight_fails_on_drift(monkeypatch, file, change, error):
+    monkeypatch.syspath_prepend(str(TOOLS))
+    import verify_release as release
+
+    original = release.read
+    version = release.check_version()
+
+    def changed(path):
+        text = original(path)
+        if path != release.ROOT / file:
+            return text
+        if change == "truncate":
+            return text[:-15]
+        if change == "mismatch":
+            return text.replace(version, "99.99.99")
+        if change == "too-large":
+            return text.replace(version, "0.65536.0")
+        data = json.loads(text)
+        if change == "root-version":
+            data["packages"][""]["version"] = "99.99.99"
+        elif change == "public":
+            data["private"] = False
+        else:
+            data["bundle"]["license"] = "UNLICENSED"
+        return json.dumps(data)
+
+    monkeypatch.setattr(release, "read", changed)
+    with pytest.raises(ValueError, match=error):
+        release.check_version()

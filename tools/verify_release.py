@@ -20,6 +20,8 @@ SETUP = "Sentry-Setup-x64.exe"
 PORTABLE = "Sentry-windows-x64.zip"
 PLUGINS = {"nsDialogs.dll", "System.dll", "NSISdl.dll", "StartMenu.dll",
            "nsis_tauri_utils.dll", "modern-wizard.bmp"}
+# Normalize checkout line endings before comparing the approved license text.
+MIT_SHA256 = "d73fe510bff72a80ba509b2bedc8dcc1c1490c633bfa0feb3a4201917bccf67c"
 
 
 def check_version():
@@ -40,12 +42,37 @@ def check_version():
         require(item["license"] == "MIT", "Review Sentry license metadata")
     require(frontend["private"] is True and cargo["publish"] is False, "Review package publication flags")
     license_text = read(ROOT / "LICENSE")
-    require(license_text.startswith("MIT License\n\n" + tauri["bundle"]["copyright"] + "\n"),
+    require(project["license-files"] == ["LICENSE"] and
+            sha256(license_text.encode()).hexdigest() == MIT_SHA256 and
+            license_text.startswith("MIT License\n\n" + tauri["bundle"]["copyright"] + "\n"),
             "Sentry license and copyright do not match")
     scanner = read(ROOT / "src/sentry_inspector/__init__.py")
     require(f'__version__ = "{version}"' in scanner.splitlines(), "Review scanner version")
     print(f"PASS Sentry {version} and MIT metadata across manifests and lockfiles")
     return version
+
+
+def check_windows_version(path, version):
+    # pefile is installed with the Windows PyInstaller build tools. Read resources
+    # directly so verification never starts a packaged executable.
+    import pefile
+    numeric = (*map(int, version.split(".")), 0)
+    with pefile.PE(str(path), fast_load=True) as image:
+        image.parse_data_directories([pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]])
+        fixed = image.VS_FIXEDFILEINFO[0]
+        tables = [table.entries for group in image.FileInfo for entry in group
+                  for table in getattr(entry, "StringTable", [])]
+        for key in ("FileVersion", "ProductVersion"):
+            ms, ls = getattr(fixed, key + "MS"), getattr(fixed, key + "LS")
+            require((ms >> 16, ms & 65535, ls >> 16, ls & 65535) == numeric,
+                    f"Wrong numeric {key} on {path.name}")
+            require(tables and all(t.get(key.encode()) == version.encode() for t in tables),
+                    f"Wrong displayed {key} on {path.name}")
+        require(all(t.get(b"ProductName") == b"Sentry" for t in tables),
+                f"Wrong product identity on {path.name}")
+        copyright_line = read(ROOT / "LICENSE").splitlines()[2].encode()
+        require(all(t.get(b"LegalCopyright") == copyright_line for t in tables),
+                f"Wrong copyright attribution on {path.name}")
 
 
 def check_names(names, expected):
@@ -83,15 +110,23 @@ def setup_files(seven, expected):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--seven-zip", default="7z.exe")
+    parser.add_argument("--metadata-only", action="store_true", help="check release inputs before compiling")
     args = parser.parse_args()
-    check_version()
+    version = check_version()
+    if args.metadata_only:
+        return
     target = subprocess.check_output(["rustc", "-vV"], text=True).split("host: ")[1].splitlines()[0]
     generate(target)
     hashes = [f"{digest(DIST / name)}  {name}" for name in (SETUP, PORTABLE)]
     require(read(DIST / "SHA256SUMS.txt").splitlines() == hashes, "Recheck release SHA-256 manifest")
     app = NATIVE / "target/release/sentry-desktop.exe"
+    for path in (app, DIST / SETUP, DIST / "sentry-engine/sentry-engine.exe",
+                 DIST / "sentry-engine-x86_64-pc-windows-msvc.exe"):
+        check_windows_version(path, version)
+    print(f"PASS Windows version {version} and copyright on all four executables")
     expected = {
         "Sentry.exe": digest(app),
+        "LICENSE.txt": digest(ROOT / "LICENSE"),
         "Inter-LICENSE.txt": digest(ROOT / "desktop/node_modules/@fontsource-variable/inter/LICENSE"),
         "sentry-engine.exe": digest(DIST / "sentry-engine/sentry-engine.exe"),
         NOTICE: digest(ROOT / "build/release" / NOTICE),

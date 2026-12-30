@@ -18,6 +18,7 @@
     "targets": ["nsis"],
     "externalBin": ["binaries/sentry-engine"],
     "resources": {
+      "../../LICENSE": "LICENSE.txt",
       "../node_modules/@fontsource-variable/inter/LICENSE": "Inter-LICENSE.txt",
       "../../build/release/THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt",
       "../../build/release/THIRD-PARTY-SOURCES.zip": "THIRD-PARTY-SOURCES.zip",

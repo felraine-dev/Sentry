@@ -12,6 +12,7 @@ try {
         throw 'Use a native Windows x64 Rust toolchain.'
     }
     $native = 'desktop\src-tauri'
+    & .\.venv\Scripts\python.exe -I -B tools\verify_release.py --metadata-only
     $engine = 'dist\sentry-engine\sentry-engine.exe'
     $runtime = (Resolve-Path -LiteralPath 'dist\sentry-engine\sentry-runtime').Path
     $bin = New-Item -ItemType Directory -Force "$native\binaries"
@@ -42,6 +43,8 @@ try {
     }
     Copy-Item -LiteralPath 'desktop\node_modules\@fontsource-variable\inter\LICENSE' -Destination "$out\Inter-LICENSE.txt" -Force
     $files += "$out\Inter-LICENSE.txt"
+    Copy-Item -LiteralPath 'LICENSE' -Destination "$out\LICENSE.txt" -Force
+    $files += "$out\LICENSE.txt"
     foreach ($name in @('THIRD-PARTY-NOTICES.txt', 'THIRD-PARTY-SOURCES.zip')) {
         Copy-Item -LiteralPath "build\release\$name" -Destination $out -Force
         $files += "$out\$name"
