@@ -26,6 +26,7 @@ $custom = "$work\Custom location Ω"
 $before = "$work\before\nsis-output.exe"
 $after = "$work\after\nsis-output.exe"
 $previous = if ($Phase3) { "$work\legacy" } else { "$work\current" }
+$version = (Get-Content -LiteralPath "$root\desktop\src-tauri\tauri.conf.json" -Raw | ConvertFrom-Json).version
 
 function Invoke-Setup([string]$File, [string]$Options) {
     if (!$File.StartsWith("$work\") -or (Get-Item -LiteralPath $File).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
@@ -130,7 +131,7 @@ try {
     Write-Output 'PASS First installation and both shortcut targets'
 
     Invoke-Setup $after '/UPDATE'
-    Assert-Installed $default "$work\current" '0.1.1'
+    Assert-Installed $default "$work\current" $version
     Assert-Shortcuts $default
     Assert-Preserved
     Assert-Scan $default
@@ -146,11 +147,11 @@ try {
 
     # NSIS requires an unquoted /D argument at the end, including paths with spaces.
     Invoke-Setup $after "/NS /D=$custom"
-    Assert-Installed $custom "$work\current" '0.1.1'
+    Assert-Installed $custom "$work\current" $version
     Assert-Shortcuts
     [IO.File]::Move("$custom\sentry-runtime\tree_sitter_python\_binding.pyd", "$work\held-module.pyd")
     Invoke-Setup $after '/NS'
-    Assert-Installed $custom "$work\current" '0.1.1'
+    Assert-Installed $custom "$work\current" $version
     Assert-Shortcuts
     Assert-Preserved
     Assert-Scan $custom

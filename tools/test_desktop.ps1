@@ -413,7 +413,7 @@ try {
         }
     } elseif ($Installer) {
         # Verify the installer payload without changing this account's installation or registry.
-        & $SevenZip x "$root\dist\Sentry-Setup-x64.exe" "-o$app" Sentry.exe sentry-engine.exe WebView2Loader.dll Inter-LICENSE.txt 'THIRD-PARTY-*' 'sentry-runtime\*' | Out-Null
+        & $SevenZip x "$root\dist\Sentry-Setup-x64.exe" "-o$app" Sentry.exe sentry-engine.exe WebView2Loader.dll LICENSE.txt Inter-LICENSE.txt 'THIRD-PARTY-*' 'sentry-runtime\*' | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Installer extraction failed' }
     }
     if ($Installer -or $LifecycleId) {
@@ -429,12 +429,15 @@ try {
     } else {
         Expand-Archive -LiteralPath "$root\dist\Sentry-windows-x64.zip" -DestinationPath $app
     }
+    if ((Get-FileHash -LiteralPath "$app\LICENSE.txt").Hash -ne (Get-FileHash -LiteralPath "$root\LICENSE").Hash) {
+        throw 'Sentry license mismatch'
+    }
     foreach ($name in @('THIRD-PARTY-NOTICES.txt', 'THIRD-PARTY-SOURCES.zip')) {
         if ((Get-FileHash -LiteralPath "$app\$name").Hash -ne (Get-FileHash -LiteralPath "$root\build\release\$name").Hash) {
             throw "Unexpected release material for $name"
         }
     }
-    Write-Output 'PASS Third-party notices and MPL source archive match the generated files'
+    Write-Output 'PASS Sentry license, third-party notices and MPL source archive match their inputs'
     & "$PSScriptRoot\verify_runtime.ps1" -AppDirectory $app
     # Static text only. Give the automation enough time to observe a live syntax worker.
     $text = "example = 'sample'" + [Environment]::NewLine
