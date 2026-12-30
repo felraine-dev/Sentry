@@ -45,10 +45,28 @@ def test_failure_or_invalid_report_cannot_be_hidden_by_a_pass(kit, tmp_path):
         assert not kit.check_results(tmp_path, manifest, "test")
 
 
-def test_unsigned_results_cannot_close_release_check(kit, tmp_path):
+def test_first_beta_accepts_complete_unsigned_reports_only(kit, tmp_path, capsys):
     manifest = dict(schema=1, version="0.2.0", zip="portable", setup="setup", signed=False)
+    assert not kit.check_results(tmp_path, manifest, "test")
+    assert "Unsigned first beta" in capsys.readouterr().out
+    write_matrix(tmp_path, manifest)
+    assert kit.check_results(tmp_path, manifest, "test")
+    path = tmp_path / "result-Windows11-portable.json"
+    report = json.loads(path.read_text("utf8"))
+    for change in ({"environment": "Development"}, {"signed": True}, {"status": "failed"},
+                   {"manifest": "wrong"}, {"setup": "other"}, {"zip": "other"}):
+        path.write_text(json.dumps({**report, **change}), "utf8")
+        assert not kit.check_results(tmp_path, manifest, "test")
+
+
+@pytest.mark.parametrize("version", ["0.1.0", "0.2.1", "1.0.0"])
+def test_unsigned_permission_does_not_transfer_to_other_versions(kit, tmp_path, version):
+    manifest = dict(schema=1, version=version, zip="portable", setup="setup", signed=False)
     write_matrix(tmp_path, manifest)
     assert not kit.check_results(tmp_path, manifest, "test")
+    manifest["signed"] = True
+    write_matrix(tmp_path, manifest)
+    assert kit.check_results(tmp_path, manifest, "test")
 
 
 def test_signed_kit_reuses_only_the_corresponding_build(kit, tmp_path, monkeypatch):

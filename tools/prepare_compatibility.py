@@ -13,6 +13,9 @@ from verify_release import (DIST, PORTABLE, ROOT, SETUP, digest, package_hashes,
                             read, require, setup_files, verify_unsigned)
 
 RUNNER = "test_windows.ps1"
+# The owner approved an unsigned first beta only. Future versions require
+# signed evidence unless the release policy is explicitly reviewed again.
+UNSIGNED_BETA_VERSION = "0.2.0"
 MATRIX = {(os_name, layout) for os_name in ("Windows10", "Windows11")
           for layout in ("portable", "installed")}
 
@@ -52,13 +55,19 @@ def check_results(kit, manifest, checksum):
     for key in sorted(MATRIX):
         status = "failure recorded" if key in failed else "passed" if key in passed else "missing"
         print(f"{key[0]} {key[1]}: {status}")
-    if not manifest["signed"]:
-        print("HOLD Unsigned preview. Signed compatibility coverage remains open.")
+    if manifest["signed"] is True:
+        candidate = "Signed candidate"
+    elif manifest["signed"] is False and manifest["version"] == UNSIGNED_BETA_VERSION:
+        candidate = f"Unsigned first beta {UNSIGNED_BETA_VERSION}"
+    else:
+        print(f"HOLD Only the {UNSIGNED_BETA_VERSION} first beta permits unsigned coverage.")
         return False
+    print(candidate)
     if failed or invalid or passed != MATRIX:
-        print("HOLD Signed smoke test coverage is incomplete or requires review.")
+        print("HOLD Disposable Windows smoke test coverage is incomplete or requires review.")
         return False
-    print("Signed smoke reports present. Independently review image provenance, interactive tests and approvals.")
+    print("PASS Both Windows versions and layouts have matching smoke reports.")
+    print("Still review image provenance, interactive tests, redistribution rights and publication approval.")
     return True
 
 
@@ -121,9 +130,10 @@ def build_kit(seven, signed, check=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seven-zip", default="7z.exe")
-    parser.add_argument("--signed", action="store_true", help="use the separate signed candidate")
+    parser.add_argument("--signed", action="store_true",
+                        help="use the separate signed candidate instead of the unsigned build")
     parser.add_argument("--check-results", action="store_true",
-                        help="exit 1 unless matching signed disposable smoke reports cover both OS targets")
+                        help=f"require both layouts on both clean OS targets. Only {UNSIGNED_BETA_VERSION} may be unsigned")
     args = parser.parse_args()
     if not build_kit(args.seven_zip, args.signed, args.check_results):
         sys.exit(1)
