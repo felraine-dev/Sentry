@@ -17,12 +17,15 @@
     "externalBin": ["binaries/sentry-engine"],
     "resources": {
       "../node_modules/@fontsource-variable/inter/LICENSE": "Inter-LICENSE.txt",
+      "../../build/release/THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt",
+      "../../build/release/THIRD-PARTY-SOURCES.zip": "THIRD-PARTY-SOURCES.zip",
       "../../dist/sentry-engine/sentry-runtime/": "sentry-runtime/"
     },
     "icon": ["icons/icon.ico"],
     "windows": {
       "nsis": {
         "installMode": "currentUser",
+        "compression": "zlib",
         "installerIcon": "icons/icon.ico"
       }
     }

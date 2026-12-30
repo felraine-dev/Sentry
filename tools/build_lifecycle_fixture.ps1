@@ -23,7 +23,7 @@ function Expand-Setup([string]$Setup, [string]$Hash, [string]$Destination) {
         throw "Setup checksum mismatch for $Setup"
     }
     New-Item -ItemType Directory -Path $Destination | Out-Null
-    & $SevenZip x $Setup "-o$Destination" Sentry.exe sentry-engine.exe WebView2Loader.dll Inter-LICENSE.txt 'sentry-runtime\*' | Out-Null
+    & $SevenZip x $Setup "-o$Destination" Sentry.exe sentry-engine.exe WebView2Loader.dll Inter-LICENSE.txt 'THIRD-PARTY-*' 'sentry-runtime\*' | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Failed to extract the installer payload' }
 }
 
@@ -50,8 +50,8 @@ function New-TestSetup([string]$Name, [string]$Version, [string]$Payload, [bool]
         $source = $source -creplace $pattern, ('!define {0} "{1}"' -f $key, $defines[$key])
     }
 
-    # The archived single-file sidecar did not ship a separate Python runtime.
-    if ($Legacy) { $source = $source -replace '(?m)^.*sentry-runtime.*$', '' }
+    # The archived single-file sidecar predates the runtime directory and notice bundle.
+    if ($Legacy) { $source = $source -replace '(?m)^.*(?:sentry-runtime|THIRD-PARTY-).*$', '' }
     $source = $source -creplace '(?m)^( +File /a "/oname=([^"]+)" )"[^"]+"', {
         $file = [IO.Path]::GetFullPath("$Payload\$($_.Groups[2].Value)")
         if (!$file.StartsWith("$Payload\", [StringComparison]::OrdinalIgnoreCase) -or ![IO.File]::Exists($file)) {

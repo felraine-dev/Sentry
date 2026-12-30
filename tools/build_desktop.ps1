@@ -1,7 +1,7 @@
 # Run with PowerShell 7.4+ from the trusted Sentry checkout after installing
 # the project dependencies and building and validating the Python sidecar.
 #Requires -Version 7.4
-param([switch]$Installer)
+param([switch]$Installer, [switch]$Development)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = Split-Path -Parent $PSScriptRoot
@@ -18,6 +18,10 @@ try {
     Copy-Item -LiteralPath $engine -Destination "$bin\sentry-engine-$triple.exe" -Force
     npm --prefix desktop test
     npm --prefix desktop run build
+    cargo fetch --locked --manifest-path "$native\Cargo.toml" --target $triple
+    $noticeArgs = @('--target', $triple)
+    if ($Development) { $noticeArgs += '--development' }
+    & .\.venv\Scripts\python.exe -I -B tools\release_notices.py @noticeArgs
     cargo test --locked --manifest-path "$native\Cargo.toml"
     cargo build --locked --release --manifest-path "$native\Cargo.toml"
     $meta = cargo metadata --locked --manifest-path "$native\Cargo.toml" --no-deps --format-version 1 | ConvertFrom-Json
@@ -38,6 +42,10 @@ try {
     }
     Copy-Item -LiteralPath 'desktop\node_modules\@fontsource-variable\inter\LICENSE' -Destination "$out\Inter-LICENSE.txt" -Force
     $files += "$out\Inter-LICENSE.txt"
+    foreach ($name in @('THIRD-PARTY-NOTICES.txt', 'THIRD-PARTY-SOURCES.zip')) {
+        Copy-Item -LiteralPath "build\release\$name" -Destination $out -Force
+        $files += "$out\$name"
+    }
     Compress-Archive -LiteralPath $files -DestinationPath 'dist\Sentry-windows-x64.zip' -Force
     Get-FileHash 'dist\Sentry-windows-x64.zip'
     if ($Installer) {
@@ -55,6 +63,12 @@ try {
         Copy-Item -LiteralPath $setup -Destination 'dist\Sentry-Setup-x64.exe' -Force
         Get-FileHash 'dist\Sentry-Setup-x64.exe'
     }
+    $artifacts = @('Sentry-windows-x64.zip')
+    if ($Installer) { $artifacts += 'Sentry-Setup-x64.exe' }
+    $artifacts | Sort-Object | ForEach-Object {
+        $hash = (Get-FileHash -LiteralPath "dist\$_").Hash.ToLowerInvariant()
+        "$hash  $_"
+    } | Set-Content -LiteralPath 'dist\SHA256SUMS.txt' -Encoding ascii
 } finally {
     Pop-Location
 }
