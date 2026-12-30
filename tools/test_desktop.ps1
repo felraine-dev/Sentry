@@ -3,6 +3,7 @@
 # repository. No OSV queries. Requires an interactive Windows desktop.
 param(
     [switch]$Installer,
+    [guid]$LifecycleId,
     [switch]$CrashRecovery,
     [switch]$Scale,
     [string]$SevenZip = '7z.exe',
@@ -398,10 +399,22 @@ function Get-ExpectedPayloadHash([string]$Path) {
 
 try {
     New-Item -ItemType Directory -Path $run,$app,$temp,$slow,$small,$partial | Out-Null
-    if ($Installer) {
+    if ($LifecycleId) {
+        # Reuse the verified installation owned by test_installer.ps1. The
+        # desktop suite still owns and removes only its own fixtures.
+        if ($Installer) { throw 'Select only one package to test' }
+        $id = $LifecycleId.ToString('N')
+        $app = "$build\lifecycle-$id\Local\SentryTest-$id"
+        $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SentryTest-$id"
+        if ((Get-ItemPropertyValue -LiteralPath $key -Name InstallLocation) -ne ('"{0}"' -f $app)) {
+            throw 'Expected a registered lifecycle test installation'
+        }
+    } elseif ($Installer) {
         # Verify the installer payload without changing this account's installation or registry.
         & $SevenZip x "$root\dist\Sentry-Setup-x64.exe" "-o$app" Sentry.exe sentry-engine.exe WebView2Loader.dll Inter-LICENSE.txt 'sentry-runtime\*' | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Installer extraction failed' }
+    }
+    if ($Installer -or $LifecycleId) {
         $payload = @('Sentry.exe','sentry-engine.exe','Inter-LICENSE.txt')
         $release = Join-Path $root 'desktop\src-tauri\target\release'
         if (Test-Path -LiteralPath "$release\WebView2Loader.dll") { $payload += 'WebView2Loader.dll' }

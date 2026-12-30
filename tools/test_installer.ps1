@@ -1,7 +1,7 @@
 #Requires -Version 7.4
 # Offline per-user tests. Run only against trusted Sentry release artifacts.
 [CmdletBinding()]
-param([string]$SevenZip = '7z.exe', [switch]$Phase3)
+param([string]$SevenZip = '7z.exe', [switch]$Phase3, [switch]$Desktop)
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows -or ![Environment]::Is64BitProcess) { throw 'Use 64-bit PowerShell on Windows' }
 $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -135,6 +135,9 @@ try {
     Assert-Preserved
     Assert-Scan $default
     Write-Output 'PASS In-place upgrade preserved both shortcuts and profile markers'
+    if ($Desktop) {
+        & "$PSScriptRoot\test_desktop.ps1" -LifecycleId $runId
+    }
 
     Invoke-Setup "$default\uninstall.exe"
     Assert-Removed $default
