@@ -42,7 +42,7 @@ def test_notice_catalog_keeps_attributions_and_exact_sources(tmp_path):
     book.add("Example A", ["shared text"])
     book.add("Example B", ["shared text"])
     book.sources[source.name] = source
-    book.write(tmp_path)
+    book.write(tmp_path, book.render())
     text = (tmp_path / notices["NOTICE"]).read_text("utf8")
     assert "Example A\nExample B" in text and text.count("shared text") == 1
     assert sha256(source.read_bytes()).hexdigest() in text
@@ -56,7 +56,22 @@ def test_missing_text_and_sources_block_notices(tmp_path):
         with pytest.raises(ValueError, match="license"):
             book.add("Missing", documents)
     with pytest.raises(ValueError, match="source inventory"):
-        book.write(tmp_path)
+        book.render()
+
+
+def test_notice_change_needs_review_even_at_same_version(tmp_path):
+    book = notices["Catalog"]()
+    source = tmp_path / "example-1.crate"
+    source.write_bytes(b"source")
+    book.sources[source.name] = source
+    book.add("Example 1.0", ["first notice"])
+    reviewed = tmp_path / "reviewed.json"
+    fingerprint = sha256(book.render().encode()).hexdigest()
+    reviewed.write_text('{"notices_sha256": "' + fingerprint + '"}', encoding="utf8")
+    book.add("Example 1.0", ["another notice"])
+    with pytest.raises(ValueError, match="Review"):
+        notices["check_review"]({"notices_sha256": sha256(book.render().encode()).hexdigest()},
+                                reviewed, False)
 
 
 def test_changed_inventory_requires_review(tmp_path):

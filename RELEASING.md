@@ -18,7 +18,7 @@ npm --prefix desktop ci
 
 The build runs frontend and native tests and writes both private packages and `dist\SHA256SUMS.txt`. It can fetch locked dependencies and installer tools on a fresh checkout. The notice generator uses locally cached inputs. Run `tools\build_sidecar.py` in the same checkout first so the PyInstaller tables describe the scanner being packaged.
 
-If the inventory changes, compare `build\release\inventory.json` with the target's reviewed JSON in `release`. Check the actual source, license text, source obligations and affected DLLs. Update the tracked inventory only after reviewing the differences. A new toolchain such as MSVC needs its own review. The optional `-Development` switch marks unmatched inventories in the notices for internal testing. Verification for distribution rejects them.
+If the inventory changes, compare `build\release\inventory.json` with the target's reviewed JSON in `release`. The `notices_sha256` field covers the full generated notice text, including the source hashes. Compare `build\release\candidate.txt` against the last reviewed notices. Check the actual source, license text, source obligations and affected DLLs. Update the tracked inventory only after reviewing the differences. A new toolchain such as MSVC needs its own review. The optional `-Development` switch marks unmatched inventories in the notices for internal testing. Verification for distribution rejects them.
 
 ## 2. Verify the candidate
 

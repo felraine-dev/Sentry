@@ -54,9 +54,9 @@ class Catalog:
             require(doc.strip(), f"Empty license for {component}")
             self.texts.setdefault(doc.strip(), set()).add(component)
 
-    def write(self, destination, warning=""):
+    def render(self):
         intro = (
-            f"Sentry | Third-party notices\n\n{warning}"
+            "Sentry | Third-party notices\n\n"
             "These terms apply to their respective components. They do not license Sentry itself.\n"
             "The inventory includes build dependencies and optional components conservatively.\n"
             "Where upstream offers alternatives, the original choices are preserved.\n\n"
@@ -66,13 +66,17 @@ class Catalog:
             "Keep these files with the application when redistributing it.\n"
         )
         require(self.sources, "Review changed MPL source inventory")
-        with ZipFile(destination / SOURCES, "w") as z:
-            for name, archive in sorted(self.sources.items()):
-                z.writestr(ZipInfo(name), archive.read_bytes())
-                intro += f"\n{name}  SHA-256 {digest(archive)}"
+        for name, archive in sorted(self.sources.items()):
+            intro += f"\n{name}  SHA-256 {digest(archive)}"
         blocks = ["\n".join(sorted(labels)) + "\n\n" + doc for doc, labels in self.texts.items()]
         text = "\n\n".join([intro] + sorted(blocks)) + "\n"
         require(str(ROOT).lower() not in text.lower(), "Local project path in notice")
+        return text
+
+    def write(self, destination, text):
+        with ZipFile(destination / SOURCES, "w") as z:
+            for name, archive in sorted(self.sources.items()):
+                z.writestr(ZipInfo(name), archive.read_bytes())
         (destination / NOTICE).write_text(text, encoding="utf-8", newline="\n")
 
 
@@ -225,11 +229,14 @@ def generate(target, development=False):
     platform_notices(book, target)
     output = ROOT / "build/release"
     output.mkdir(exist_ok=True, parents=True)
+    text = book.render()
+    book.review["notices_sha256"] = sha256(text.encode()).hexdigest()
+    (output / "candidate.txt").write_text(text, encoding="utf-8", newline="\n")
     # Never auto-approve changes. Leave the candidate inventory for a human diff.
     (output / "inventory.json").write_text(json.dumps(book.review, indent=2, sort_keys=True) + "\n",
                                            encoding="utf-8")
     warning = check_review(book.review, ROOT / "release" / f"{target}.json", development)
-    book.write(output, warning)
+    book.write(output, warning + text)
     print(f"Generated {len(book.texts)} distinct notice texts and {len(book.sources)} MPL source archives")
 
 
