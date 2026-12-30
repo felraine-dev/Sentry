@@ -114,6 +114,8 @@ Structured checks inspect selected fields in strict JSON or TOML up to 131,072 c
 
 The scanner opens the root one component at a time and keeps a directory handle throughout traversal. Windows uses handle-based enumeration and relative opens with reparse protection. POSIX uses directory descriptors and no-follow opens. The Windows backend is tested on local NTFS. Other filesystems may return partial coverage or fail to open.
 
+On supported Windows 11 systems, Sentry can query [file metadata](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/ns-ntifs-file_stat_basic_information) relative to the open parent directory. This avoids two additional opens for each ordinary file. The scanner still checks the volume, file identity, link count, size and modification time before accepting data, including a fresh check of the name after reading. Windows 10 and systems without a usable query result retain the checked handle path. Links and offline files remain excluded.
+
 Reparse points, symbolic links, hard-linked files, repeated directories, device changes and detected offline placeholders are skipped. File identity, size, modification time and link count are checked around reads. Reads are charged to the byte budget even if discarded due to a detected change. If the tree changes, review skipped paths and repeat the scan on a stationary copy.
 
 This is not an atomic snapshot. Same-volume mounts, concurrent changes that preserve file metadata, filesystem drivers and blocking OS calls remain limitations. Avoid network folders, cloud placeholders, live adversarial trees and scanning from inside the target. Local archive files are skipped.
@@ -211,7 +213,7 @@ The online step follows the local scan and has its own cooperative 15-second bud
 
 ## Build and validate the Windows x64 sidecar
 
-Use the trusted checkout and virtual environment prepared above. The following commands build an unsigned development executable and check it against the source CLI.
+Use the trusted checkout and virtual environment prepared above. The following commands build both unsigned layouts and check them against the source CLI.
 
 ~~~powershell
 .\.venv\Scripts\python.exe -I -m pip install --only-binary=:all: "pyinstaller==6.22.3"
@@ -220,13 +222,15 @@ Use the trusted checkout and virtual environment prepared above. The following c
 .\dist\sentry-engine-x86_64-pc-windows-msvc.exe github https://github.com/octocat/Hello-World
 ~~~
 
-The [Tauri v2 sidecar convention](https://v2.tauri.app/develop/sidecar/) uses a target-specific build filename. The harness copies just this file as sentry-engine.exe into a temporary directory, restricts PATH, checks all parser grammars, compares JSON excluding elapsed time, and tests exit codes 0, 1 and 2. PyInstaller unpacks its trusted runtime temporarily. The internal parser child launches the same executable with one fixed worker switch and exchanges data via pipes.
+The desktop uses the [PyInstaller folder layout](https://pyinstaller.org/en/stable/operating-mode.html) in `dist\sentry-engine`. The executable loads its libraries from the adjacent `sentry-runtime` folder, avoiding per-scan extraction. Each scan still gets a fresh process and a private temporary directory. The standalone CLI at `dist\sentry-engine-x86_64-pc-windows-msvc.exe` remains a single executable that unpacks at startup.
+
+The validation harness stages each layout separately, restricts PATH, checks all parser grammars, compares JSON excluding elapsed time and tests exit codes 0, 1 and 2. The internal parser child launches the same executable with one fixed worker switch and exchanges data via pipes.
 
 ## Windows desktop
 
 Use **Sentry-Setup-x64.exe** for a per-user Windows installation. The desktop needs the Microsoft Edge WebView2 runtime. The installer can contact Microsoft if that runtime is missing. This private build is unsigned.
 
-For portable use, extract the **entire** Sentry-windows-x64.zip into a trusted location separate from the repositories being inspected. Open Sentry.exe as a normal user. Keep the engine and any loader DLL beside it. Moving Sentry.exe alone will break scanning.
+For portable use, extract the **entire** Sentry-windows-x64.zip into a fresh trusted folder separate from the repositories being inspected. Open Sentry.exe as a normal user. Keep sentry-engine.exe, the **sentry-runtime** folder and any loader DLL beside it. Replace the complete folder when updating. Mixing versions or moving the executable alone can break scanning.
 
 Choose **Local folder** or enter a public repository under **GitHub URL**. Adjust the limits before starting. A partial scan means coverage or analysis was incomplete. Check the Skipped tab and any stop reason. The Dependencies tab offers an optional rescan for selected exact package versions. This contacts OSV and downloads the default branch again for GitHub scans. The snapshot may have changed.
 
@@ -260,7 +264,7 @@ npm --prefix desktop ci
 .\tools\build_desktop.ps1 -Installer
 ~~~
 
-The script runs frontend and native tests, builds the embedded Tauri interface, verifies the copied engine hash and writes `dist\Sentry-windows-x64.zip`. With `-Installer` it also uses Tauri's NSIS bundler to produce `dist\Sentry-Setup-x64.exe`. The first installer build may download the packaging tools. There is no separate web server. On a GNU toolchain, use a resource compiler that handles spaces in paths and a linker that preserves Tauri's Common Controls v6 manifest. The sidecar is an independent process. The target suffix is used for Tauri packaging.
+The script runs frontend and native tests, builds the embedded Tauri interface, verifies the copied engine and runtime hashes and writes `dist\Sentry-windows-x64.zip`. With `-Installer` it also uses Tauri's NSIS bundler to produce `dist\Sentry-Setup-x64.exe`. The first installer build may download the packaging tools. There is no separate web server. On a GNU toolchain, use a resource compiler that handles spaces in paths and a linker that preserves Tauri's Common Controls v6 manifest. Tauri stages the desktop engine with a [target-specific filename](https://v2.tauri.app/develop/sidecar/) and bundles its [runtime directory](https://v2.tauri.app/develop/resources/) with the nested grammar modules intact.
 
 The native bridge exposes no shell command or general file access. The scanner job has a 1.5 GiB combined memory limit. Inventory and skipped entries travel individually with a 32 KiB row cap. The remaining summary has a 32 MiB limit. A large ZIP still needs memory for metadata. Scans can fail if memory or disk runs out. Analysis time limits remain cooperative. Installer signing, third-party notices for public redistribution and validation on clean Windows 10 and 11 machines remain open.
 
