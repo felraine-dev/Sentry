@@ -4,6 +4,8 @@
 
 Sentry is a local-first repository inspector for developers deciding what to review before an install. Inspect a local directory offline or explicitly request a public GitHub snapshot. Analysis runs on your machine without executing repository code. A report with zero findings does not establish safety.
 
+See the [private Windows release notes](RELEASE_NOTES.md) for installation, updating and known limitations. Maintainers can follow the [release and redistribution checklist](RELEASING.md).
+
 ## Run from PowerShell
 
 Use the trusted project directory, outside the target. Choose a stationary, local, ordinary directory that you are authorized to inspect. Never activate a target's virtual environment. Do not point the CLI at a network share, a live adversarial tree or an archive. The isolated launcher requires Python 3.13 or later. This installation already contains a test environment.
@@ -230,6 +232,8 @@ The validation harness stages each layout separately, restricts PATH, checks all
 
 Use **Sentry-Setup-x64.exe** for a per-user Windows installation. The desktop needs the Microsoft Edge WebView2 runtime. The installer can contact Microsoft if that runtime is missing. This private build is unsigned.
 
+For an earlier 0.1.0 preview, uninstall the old application before installing this build to avoid mixing runtime files. Leave data removal unchecked to retain history. Both Windows packages include **THIRD-PARTY-NOTICES.txt**, **Inter-LICENSE.txt** and **THIRD-PARTY-SOURCES.zip** beside Sentry.exe. Keep these files with the app.
+
 For portable use, extract the **entire** Sentry-windows-x64.zip into a fresh trusted folder separate from the repositories being inspected. Open Sentry.exe as a normal user. Keep sentry-engine.exe, the **sentry-runtime** folder and any loader DLL beside it. Replace the complete folder when updating. Mixing versions or moving the executable alone can break scanning.
 
 Choose **Local folder** or enter a public repository under **GitHub URL**. Adjust the limits before starting. A partial scan means coverage or analysis was incomplete. Check the Skipped tab and any stop reason. The Dependencies tab offers an optional rescan for selected exact package versions. This contacts OSV and downloads the default branch again for GitHub scans. The snapshot may have changed.
@@ -259,6 +263,8 @@ Exports are unencrypted. Review them before sharing. Relative filenames, package
 
 Use PowerShell 7.4+, Node.js 24, Rust stable for Windows x64 and a matching native C/C++ toolchain. The standard Windows setup uses Visual Studio C++ Build Tools with the Windows SDK. Build and validate the Python sidecar above first. Use a trusted toolchain and the checked-in lockfiles.
 
+The reviewed preview uses the Windows GNU toolchain. See the [build inventory and prerequisites](RELEASING.md#1-prepare-a-trusted-build) for exact versions. For a different development environment, use `-Development` to label unreviewed inputs for local testing. Keep the Rust standard library license documentation installed.
+
 ~~~powershell
 npm --prefix desktop ci
 .\tools\build_desktop.ps1 -Installer
@@ -266,7 +272,7 @@ npm --prefix desktop ci
 
 The script runs frontend and native tests, builds the embedded Tauri interface, verifies the copied engine and runtime hashes and writes `dist\Sentry-windows-x64.zip`. With `-Installer` it also uses Tauri's NSIS bundler to produce `dist\Sentry-Setup-x64.exe`. The first installer build may download the packaging tools. There is no separate web server. On a GNU toolchain, use a resource compiler that handles spaces in paths and a linker that preserves Tauri's Common Controls v6 manifest. Tauri stages the desktop engine with a [target-specific filename](https://v2.tauri.app/develop/sidecar/) and bundles its [runtime directory](https://v2.tauri.app/develop/resources/) with the nested grammar modules intact.
 
-The native bridge exposes no shell command or general file access. The scanner job has a 1.5 GiB combined memory limit. Inventory and skipped entries travel individually with a 32 KiB row cap. The remaining summary has a 32 MiB limit. A large ZIP still needs memory for metadata. Scans can fail if memory or disk runs out. Analysis time limits remain cooperative. Installer signing, third-party notices for public redistribution and validation on clean Windows 10 and 11 machines remain open.
+The native bridge exposes no shell command or general file access. The scanner job has a 1.5 GiB combined memory limit. Inventory and skipped entries travel individually with a 32 KiB row cap. The remaining summary has a 32 MiB limit. A large ZIP still needs memory for metadata. Scans can fail if memory or disk runs out. Analysis time limits remain cooperative. Publisher terms, signing and validation on clean Windows 10 and 11 machines remain open.
 
 ### Stopping an inspection
 

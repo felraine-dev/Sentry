@@ -1,0 +1,45 @@
+# Sentry 0.1.0 for Windows x64
+
+**Private preview · unsigned · Phase 4**
+
+Inspect before you execute.
+
+Sentry inspects local folders and public GitHub snapshots without running repository code. Review the evidence and skipped files before deciding whether to use a project. Zero findings cannot establish safety.
+
+## Changes since Phase 3
+
+- Save the last completed scan as text or JSON. Reports preserve skipped entries and incomplete coverage. Exporting does not rerun the scan.
+- Choose Standard, Deep or Large repository. The largest profile allows up to 500,000 files and 1,050,000 combined entries. Download, expansion, time and analysis limits still apply independently.
+- Follow snapshot download progress, review long lines and inspect grouped findings. Startup can reclaim abandoned scan directories after an interruption.
+- The desktop scanner now loads an adjacent runtime folder. The installer and ZIP include the third-party notices and matching source archives.
+
+## Install or update
+
+Both the older private package and this build display **0.1.0**. Use the SHA-256 digest to distinguish them. Obtain the expected digest from the trusted person who supplied this preview. The adjacent checksum file helps detect accidental changes. It cannot authenticate an unsigned download by itself.
+
+~~~powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath .\Sentry-Setup-x64.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\Sentry-windows-x64.zip
+~~~
+
+Verify the file you received before opening it. Stop if the value differs or the source is uncertain.
+
+| Package | How to use it |
+| --- | --- |
+| Sentry-Setup-x64.exe | Close Sentry and install for your account. When replacing a previous private build, uninstall it first, leaving data removal unchecked if you want to keep history. This avoids retaining files from an older runtime. |
+| Sentry-windows-x64.zip | Extract the entire ZIP to a fresh trusted folder outside any repository being inspected. Open Sentry.exe there. Keep the runtime folder, loader, notices and source bundle together. |
+
+The desktop requires Windows x64 and Microsoft Edge WebView2. The installer can contact Microsoft to install a missing runtime. The portable package assumes it is already installed. See [Microsoft’s WebView2 distribution guide](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution).
+
+## Privacy and removal
+
+- Start with a local folder you are authorized to inspect. A GitHub scan sends the repository name and normal connection information to GitHub. Optional OSV checks send selected public package identifiers and exact versions. Sentry does not upload repository source for analysis.
+- History is off by default. Enabling it saves up to 20 summaries locally, including target paths or URLs. Clear History to remove stored entries. Turning it off only stops future saves.
+- Temporary data and exported reports are unencrypted. Check reports for sensitive filenames, package details and unrecognized secrets before sharing them.
+- Remove an installed copy through Windows. Default removal preserves application data. Choosing to remove application data can clear settings and history shared by other copies. To remove a portable copy, close it and remove its extracted folder. Keep wanted exports elsewhere. Saved reports outside those folders remain yours to manage.
+
+## Known limitations
+
+This preview has been exercised on a Windows 11 development machine. Clean Windows 10 and 11 testing, interactive installer checks and signing are pending. A changing directory, unsupported files, resource limits and unfamiliar code patterns can affect results. Static inspection can miss dangerous behavior and can flag benign code.
+
+See [the user guide](README.md) for scan settings and limitations. **THIRD-PARTY-NOTICES.txt**, **Inter-LICENSE.txt** and **THIRD-PARTY-SOURCES.zip** are beside Sentry.exe. The source ZIP contains the five corresponding MPL 2.0 packages in their original .crate format. These are dependency sources. No separate Sentry source license has been selected.
