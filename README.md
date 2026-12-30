@@ -4,7 +4,7 @@
 
 Sentry is a local-first repository inspector for developers deciding what to review before an install. Inspect a local directory offline or explicitly request a public GitHub snapshot. Analysis runs on your machine without executing repository code. A report with zero findings does not establish safety.
 
-See the [private Windows 0.2.0 release notes](RELEASE_NOTES.md) for installation, updating and known limitations. Maintainers can follow the [release and redistribution checklist](RELEASING.md) and [Windows signing guide](release/WINDOWS-SIGNING.md).
+The first Windows beta, **0.2.0**, is unsigned and remains private. See the [release notes](RELEASE_NOTES.md) for checksum verification, installation and known limitations. Maintainers can follow the [release and redistribution checklist](RELEASING.md).
 
 ## License
 
@@ -280,7 +280,7 @@ npm --prefix desktop ci
 
 The script runs frontend and native tests, builds the embedded Tauri interface, verifies the copied engine and runtime hashes and writes `dist\Sentry-windows-x64.zip`. With `-Installer` it also uses Tauri's NSIS bundler to produce `dist\Sentry-Setup-x64.exe`. The first installer build may download the packaging tools. There is no separate web server. On a GNU toolchain, use a resource compiler that handles spaces in paths and a linker that preserves Tauri's Common Controls v6 manifest. Tauri stages the desktop engine with a [target-specific filename](https://v2.tauri.app/develop/sidecar/) and bundles its [runtime directory](https://v2.tauri.app/develop/resources/) with the nested grammar modules intact.
 
-The native bridge exposes no shell command or general file access. The scanner job has a 1.5 GiB combined memory limit. Inventory and skipped entries travel individually with a 32 KiB row cap. The remaining summary has a 32 MiB limit. A large ZIP still needs memory for metadata. Scans can fail if memory or disk runs out. Analysis time limits remain cooperative. Publisher terms, signing and validation on clean Windows 10 and 11 machines remain open.
+The native bridge exposes no shell command or general file access. The scanner job has a 1.5 GiB combined memory limit. Inventory and skipped entries travel individually with a 32 KiB row cap. The remaining summary has a 32 MiB limit. A large ZIP still needs memory for metadata. Scans can fail if memory or disk runs out. Analysis time limits remain cooperative. Runtime redistribution rights and validation on clean Windows 10 and 11 machines remain open.
 
 ### Stopping an inspection
 
@@ -334,4 +334,4 @@ The first command uses the current package for both test versions. The second re
 
 The test verifies the local setup checksum and builds two temporary installers from the generated NSIS scripts. The first uses the `0.1.0` baseline and the second uses the version embedded in the current setup. They register a real per-user Windows app temporarily under a unique test identity. The test redirects install locations, shortcuts and profile markers under `build` and disables WebView2 downloads. It checks installed file hashes, shortcut targets, a local scan, upgrade, reinstall of a missing grammar, a custom Unicode path and removal with and without test data. It also checks that unrelated files survive. The run removes its temporary registration and files on exit.
 
-Before distribution, test the unchanged, signed packages on clean Windows 10 and 11 systems. Cover the interactive setup and upgrade choices, launch from the Start menu, missing WebView2, upgrade with the app open, actual scan history and both uninstall choices from Windows Settings. Use disposable accounts for data removal.
+Before distribution, test the [exact beta packages](release/WINDOWS-TESTING.md) on clean Windows 10 and 11 systems. Cover the interactive setup and upgrade choices, launch from the Start menu, missing WebView2, upgrade with the app open, actual scan history and both uninstall choices from Windows Settings. Use disposable accounts for data removal.

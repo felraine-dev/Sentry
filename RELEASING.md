@@ -1,6 +1,6 @@
 # Windows release checklist
 
-The current build is a **private, unsigned 0.2.0 preview**. The release checks verify contents. Publishing, signing and changing repository visibility remain separate decisions.
+The owner chose **an unsigned first beta for Sentry 0.2.0**. Use the verified installer and portable ZIP from `dist`. The beta remains private until the outstanding checks below are complete. This exception is limited to 0.2.0. Later versions require signed compatibility evidence unless the release policy changes.
 
 **Hold external binary distribution, including free previews.** See the [Microsoft runtime review](release/MICROSOFT-RUNTIME.md) for the verified files, open licensing questions and draft support inquiry.
 
@@ -46,7 +46,7 @@ If the inventory changes, compare `build\release\inventory.json` with the target
 
 ## 2. Verify the candidate
 
-Run against the unsigned artifacts before signing. The installer check uses 7-Zip for inspection. It never installs the production executable. If 7z.exe is outside PATH, pass `--seven-zip` to the verifier and `-SevenZip` to the lifecycle test with the absolute path to the trusted tool.
+Run against the unsigned artifacts. The installer check uses 7-Zip for inspection. It never installs the production executable. If 7z.exe is outside PATH, pass `--seven-zip` to the verifier and `-SevenZip` to the lifecycle test with the absolute path to the trusted tool.
 
 ~~~powershell
 .\.venv\Scripts\python.exe -I -B tools\verify_release.py
@@ -62,7 +62,7 @@ Use [the offline archive comparison](release/MICROSOFT-RUNTIME.md#reproduce-the-
 
 Only the two Windows desktop packages are candidates. Keep the CLI, individual DLLs, development and staging folders, source trees under build, logs, scans and benchmarks out of the release. The standalone CLI lacks its own accompanying notice bundle.
 
-Follow the [Windows signing guide](release/WINDOWS-SIGNING.md) to rehearse packaging without credentials. The default rehearsal checks both desktop variants, the shared scanner, the uninstaller and setup in a temporary workspace. Keep the unsigned build in `dist` separate from any future signed candidate.
+For the first beta, leave `--no-sign` in the desktop build and use the original `dist\SHA256SUMS.txt`. Independently recompute both package hashes before upload and compare them after download. Display both SHA-256 values in the approved release notes and identify the build as unsigned. A checksum next to a download cannot establish the publisher's identity. Keep Windows protections enabled and record any blocks.
 
 ### Test Windows compatibility
 
@@ -75,9 +75,9 @@ Prepare a private [Windows compatibility kit](release/WINDOWS-TESTING.md) from t
 .\.venv\Scripts\python.exe -I -B tools\prepare_compatibility.py --check-results
 ~~~
 
-Add `--signed` to **both** commands for a real release candidate. Use the same checkout, signing record and unsigned inputs throughout. Keep the independently recorded runner and manifest hashes. Copy back only the guest `result-*.json` records to the corresponding folder under `build\compatibility`. Retain the image and interactive test notes privately. Test results are local records with an operator-declared environment. Review their origin and details independently.
+Use these commands as written for the unsigned first beta. For a later signed candidate add `--signed` to both commands and retain the matching signing record. Use the same checkout and inputs throughout. Keep the independently recorded runner and manifest hashes. Copy back only the guest `result-*.json` records to the corresponding folder under `build\compatibility`. Retain the image and interactive test notes privately. Test results are local records with an operator-declared environment. Review their origin and details independently.
 
-The second command returns exit code 1 for an unsigned preview or incomplete signed coverage. It excludes development reports, checks the manifest, package hashes, version, actual OS build and WebView2 registration, and flags failed or invalid records. A passing summary still requires review of the [interactive matrix](release/WINDOWS-TESTING.md#interactive-release-matrix). Keep check failures for investigation. Repeat the tests after signing or changing any release artifact.
+The second command requires a passing installed and portable report on each OS for the exact candidate. Development reports do not count. Missing, failed, malformed or mismatched evidence blocks the check, as does an unsigned version other than 0.2.0. The check compares signature mode, manifest, package hashes, version, OS build and WebView2 registration. A passing summary still requires review of the [interactive matrix](release/WINDOWS-TESTING.md#interactive-release-matrix). Keep failures for investigation. Repeat the tests after changing any release artifact.
 
 ## 3. Check redistribution
 
@@ -101,9 +101,12 @@ The [supplemental notice sources](release/README.md) identify versions and upstr
 - [ ] Confirm and test how distributors and external users agree to any required Microsoft protections for both the installer and direct ZIP downloads.
 - [ ] Confirm the publisher and review [release notes](RELEASE_NOTES.md), license scope and distribution rights for the exact public candidate.
 - [x] Check the private 0.2.0 packages on the Windows 11 development host, including portable recovery, isolated upgrade, repair, uninstall and the PowerShell 5.1 portable smoke test.
-- [ ] Collect and independently review signed portable and installed smoke results on both Windows 10 22H2 x64 and Windows 11 x64 clean images.
-- [ ] Validate a real signed upgrade on clean Windows 10 and 11 x64 systems with and without WebView2. Check the installer language and version prompts, app-open handling, shortcuts, scanner startup, history migration, uninstall choices and cleanup. Test portable use in a fresh folder as a standard user.
-- [x] Rehearse isolated ZIP and NSIS packaging for 0.2.0 and test the signature verifier against signed and unsigned files.
-- [ ] Confirm the publisher certificate, key provider and timestamp endpoint. Run the [identity preflight](release/WINDOWS-SIGNING.md#before-approving-a-live-run) on the trusted signing machine.
-- [ ] Sign and timestamp the approved release. Independently verify the final installer, installed and portable executables, uninstaller and new checksums. Use the signed output only. The normal desktop build uses `--no-sign`.
+- [x] Record the owner's choice to ship 0.2.0 as an unsigned first beta. No certificate, signing service or timestamp is required for this beta.
+- [ ] Collect and independently review all four unsigned portable and installed smoke results on clean Windows 10 22H2 x64 and Windows 11 x64 images.
+- [ ] Validate a real upgrade with the exact beta on clean Windows 10 and 11 x64 systems. Check WebView2 presence and missing-runtime handling where available, language and version prompts, app-open handling, shortcuts, startup, history migration, uninstall choices and cleanup. Test portable use in a fresh folder as a standard user.
+- [ ] Confirm the unsigned warning, checksum instructions and both independently verified hashes in the final release notes. Record and resolve any Windows security blocks.
 - [ ] Obtain approval for the destination, visibility and publication. Supply the two final packages, their updated checksum list and release notes. Confirm the downloaded bytes match the approved artifacts. Never attach a development build or the entire dist folder.
+
+## 5. Future signed releases
+
+The [Windows signing guide](release/WINDOWS-SIGNING.md) and isolated packaging rehearsal remain available. Before a signed release, confirm the publisher certificate, key provider and timestamp service. Run the preflight, sign and timestamp the approved candidate, and independently verify the installer, installed and portable applications, scanner, uninstaller and final checksums. Test only that signed candidate for its release. Never combine signed and unsigned test evidence.

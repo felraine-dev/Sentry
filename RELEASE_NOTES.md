@@ -1,6 +1,8 @@
 # Sentry 0.2.0 for Windows x64
 
-**Private preview · unsigned · Phase 4**
+**First beta · unsigned · private candidate**
+
+Windows cannot verify the publisher of these unsigned Sentry executables. [SmartScreen or Smart App Control](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may warn or block them. Keep your security protections enabled. Stop if Windows blocks the app or you cannot verify the source.
 
 Keep these Windows builds private while [Microsoft runtime redistribution rights and recipient terms](release/MICROSOFT-RUNTIME.md) remain unconfirmed.
 
@@ -26,7 +28,12 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\Sentry-Setup-x64.exe
 Get-FileHash -Algorithm SHA256 -LiteralPath .\Sentry-windows-x64.zip
 ~~~
 
-Verify the file you received before opening it. Stop if the value differs or the source is uncertain.
+Verify the file before opening it. These SHA-256 values identify the current private candidate. Compare against a trusted copy of this record. Stop if the value differs or the source is uncertain.
+
+| Windows x64 package | SHA-256 |
+| --- | --- |
+| `Sentry-Setup-x64.exe` | `0fdca5f2ee78d725caafd52d79769528531ed92c0286d9e909ab5a720e8e96af` |
+| `Sentry-windows-x64.zip` | `f95f5bbde93c085f06acb84e272e4e86ecc620d162dc3ecf424f05ec8f9f8a41` |
 
 | Package | How to use it |
 | --- | --- |
@@ -44,6 +51,6 @@ The desktop requires Windows x64 and Microsoft Edge WebView2. The installer can 
 
 ## Known limitations
 
-This preview passed portable and isolated installer tests on a Windows 11 x64 development machine with WebView2 installed. Clean Windows 10 and 11 testing, interactive installer checks and signing are pending. A changing directory, unsupported files, resource limits and unfamiliar code patterns can affect results. Static inspection can miss dangerous behavior and can flag benign code.
+This beta passed portable and isolated installer tests on a Windows 11 x64 development machine with WebView2 installed. Clean Windows 10 and 11 testing and interactive installer checks are pending. A changing directory, unsupported files, resource limits and unfamiliar code patterns can affect results. Static inspection can miss dangerous behavior and can flag benign code.
 
 See [the user guide](README.md) for scan settings and limitations. **LICENSE.txt** contains Sentry's MIT terms. Keep it with **THIRD-PARTY-NOTICES.txt**, **Inter-LICENSE.txt** and **THIRD-PARTY-SOURCES.zip** beside Sentry.exe. The source ZIP contains the five corresponding MPL 2.0 dependencies in their original .crate format.

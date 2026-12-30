@@ -1,6 +1,6 @@
 # Windows code signing
 
-**Sentry 0.2.0 is still an unsigned private preview.** The rehearsal checks the packaging process without issuing signatures. No publisher certificate or timestamp service has been approved for this release. The [Microsoft runtime review](MICROSOFT-RUNTIME.md) still applies to any external distribution.
+**The first beta, 0.2.0, is intentionally unsigned.** Use the [beta release checklist](../RELEASING.md) and skip live signing for this version. The steps below support optional rehearsals and future signed releases. The [Microsoft runtime review](MICROSOFT-RUNTIME.md) still applies to any external distribution.
 
 ## Rehearse without credentials
 
