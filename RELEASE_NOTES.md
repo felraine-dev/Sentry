@@ -1,4 +1,4 @@
-# Sentry 0.1.0 for Windows x64
+# Sentry 0.2.0 for Windows x64
 
 **Private preview · unsigned · Phase 4**
 
@@ -8,6 +8,8 @@ Sentry inspects local folders and public GitHub snapshots without running reposi
 
 ## Changes since Phase 3
 
+- The desktop, scanner and Windows installer now identify this build as **0.2.0**. Check the desktop sidebar, Windows file properties or run `.\sentry-engine.exe --version` from a trusted installation folder.
+- Sentry's original code and documentation use the [MIT License](LICENSE), copyright (c) 2026 felraine-dev. The installer and portable ZIP include the license alongside the third-party materials.
 - Save the last completed scan as text or JSON. Reports preserve skipped entries and incomplete coverage. Exporting does not rerun the scan.
 - Choose Standard, Deep or Large repository. The largest profile allows up to 500,000 files and 1,050,000 combined entries. Download, expansion, time and analysis limits still apply independently.
 - Follow snapshot download progress, review long lines and inspect grouped findings. Startup can reclaim abandoned scan directories after an interruption.
@@ -15,7 +17,7 @@ Sentry inspects local folders and public GitHub snapshots without running reposi
 
 ## Install or update
 
-Both the older private package and this build display **0.1.0**. Use the SHA-256 digest to distinguish them. Obtain the expected digest from the trusted person who supplied this preview. The adjacent checksum file helps detect accidental changes. It cannot authenticate an unsigned download by itself.
+Several older private builds shared version **0.1.0**. When moving from one of them to **0.2.0**, follow the instructions below to avoid retaining obsolete files. Obtain the expected digest from the trusted person who supplied this preview. The adjacent checksum file helps detect accidental changes. It cannot authenticate an unsigned download by itself.
 
 ~~~powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath .\Sentry-Setup-x64.exe
@@ -42,4 +44,4 @@ The desktop requires Windows x64 and Microsoft Edge WebView2. The installer can 
 
 This preview has been exercised on a Windows 11 development machine. Clean Windows 10 and 11 testing, interactive installer checks and signing are pending. A changing directory, unsupported files, resource limits and unfamiliar code patterns can affect results. Static inspection can miss dangerous behavior and can flag benign code.
 
-See [the user guide](README.md) for scan settings and limitations. **THIRD-PARTY-NOTICES.txt**, **Inter-LICENSE.txt** and **THIRD-PARTY-SOURCES.zip** are beside Sentry.exe. The source ZIP contains the five corresponding MPL 2.0 packages in their original .crate format. These are dependency sources. No separate Sentry source license has been selected.
+See [the user guide](README.md) for scan settings and limitations. **LICENSE.txt** contains Sentry's MIT terms. Keep it with **THIRD-PARTY-NOTICES.txt**, **Inter-LICENSE.txt** and **THIRD-PARTY-SOURCES.zip** beside Sentry.exe. The source ZIP contains the five corresponding MPL 2.0 dependencies in their original .crate format.

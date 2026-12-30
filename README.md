@@ -4,7 +4,7 @@
 
 Sentry is a local-first repository inspector for developers deciding what to review before an install. Inspect a local directory offline or explicitly request a public GitHub snapshot. Analysis runs on your machine without executing repository code. A report with zero findings does not establish safety.
 
-See the [private Windows release notes](RELEASE_NOTES.md) for installation, updating and known limitations. Maintainers can follow the [release and redistribution checklist](RELEASING.md).
+See the [private Windows 0.2.0 release notes](RELEASE_NOTES.md) for installation, updating and known limitations. Maintainers can follow the [release and redistribution checklist](RELEASING.md).
 
 ## License
 
@@ -238,7 +238,9 @@ The validation harness stages each layout separately, restricts PATH, checks all
 
 Use **Sentry-Setup-x64.exe** for a per-user Windows installation. The desktop needs the Microsoft Edge WebView2 runtime. The installer can contact Microsoft if that runtime is missing. This private build is unsigned.
 
-For an earlier 0.1.0 preview, uninstall the old application before installing this build to avoid mixing runtime files. Leave data removal unchecked to retain history. Both Windows packages include **THIRD-PARTY-NOTICES.txt**, **Inter-LICENSE.txt** and **THIRD-PARTY-SOURCES.zip** beside Sentry.exe. Keep these files with the app.
+For an earlier 0.1.0 preview, uninstall the old application before installing this build to avoid mixing runtime files. Leave data removal unchecked to retain history. Both Windows packages include **LICENSE.txt**, **THIRD-PARTY-NOTICES.txt**, **Inter-LICENSE.txt** and **THIRD-PARTY-SOURCES.zip** beside Sentry.exe. Keep these files with the app.
+
+Check the installed version in the desktop sidebar or Windows file properties. In a trusted installation folder, run `.\sentry-engine.exe --version`. From a trusted source checkout, use `.\.venv\Scripts\python.exe -I -B sentry.py --version`.
 
 For portable use, extract the **entire** Sentry-windows-x64.zip into a fresh trusted folder separate from the repositories being inspected. Open Sentry.exe as a normal user. Keep sentry-engine.exe, the **sentry-runtime** folder and any loader DLL beside it. Replace the complete folder when updating. Mixing versions or moving the executable alone can break scanning.
 
@@ -330,6 +332,6 @@ After building the installer from this trusted checkout, use **64-bit PowerShell
 
 The first command uses the current package for both test versions. The second requires the archived `dist\phase-3\Sentry-Setup-x64.exe` matching the pinned checksum. It tests the change from a single-file scanner to the separate runtime directory. `-Desktop` runs the offline desktop suite against the upgraded installation and requires an interactive session with WebView2.
 
-The test verifies the local setup checksum and builds two temporary installers from the generated NSIS scripts. Only these fixtures use versions `0.1.0` and `0.1.1` under a unique test identity. They register a real per-user Windows app temporarily. The test redirects install locations, shortcuts and profile markers under `build` and disables WebView2 downloads. It checks installed file hashes, shortcut targets, a local scan, upgrade, reinstall of a missing grammar, a custom Unicode path and removal with and without test data. It also checks that unrelated files survive. The run removes its temporary registration and files on exit.
+The test verifies the local setup checksum and builds two temporary installers from the generated NSIS scripts. The first uses the `0.1.0` baseline and the second uses the version embedded in the current setup. They register a real per-user Windows app temporarily under a unique test identity. The test redirects install locations, shortcuts and profile markers under `build` and disables WebView2 downloads. It checks installed file hashes, shortcut targets, a local scan, upgrade, reinstall of a missing grammar, a custom Unicode path and removal with and without test data. It also checks that unrelated files survive. The run removes its temporary registration and files on exit.
 
 Before distribution, test the unchanged, signed packages on clean Windows 10 and 11 systems. Cover the interactive setup and upgrade choices, launch from the Start menu, missing WebView2, upgrade with the app open, actual scan history and both uninstall choices from Windows Settings. Use disposable accounts for data removal.

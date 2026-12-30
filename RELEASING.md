@@ -1,6 +1,28 @@
 # Windows release checklist
 
-The current build is a **private, unsigned 0.1.0 preview**. The tests below verify build contents. Publishing, selecting a license for Sentry, signing and changing the repository's visibility are separate decisions.
+The current build is a **private, unsigned 0.2.0 preview**. The release checks verify contents. Publishing, signing and changing repository visibility remain separate decisions.
+
+## Licensing strategy
+
+The owner chose the [MIT License](LICENSE) for Sentry's original code and documentation, copyright (c) 2026 felraine-dev. Preserve the copyright and permission notice with copies or substantial portions of Sentry, including commercial distributions. The [OSI text](https://opensource.org/license/mit) describes the grant and warranty disclaimer. Private hosting controls access to this repository. Recipients of MIT-licensed code may exercise the rights in that license.
+
+Ship the root LICENSE as **LICENSE.txt** alongside the application. Keep dependency licenses, notices and source obligations separate. Sentry's MIT license does not relicense code, native libraries, fonts or icons supplied by others. Confirm rights to new contributions and imported assets before including them. Keep npm private and Cargo publishing disabled. The verified desktop bundles are the distribution candidates.
+
+## Release versioning
+
+Sentry uses numeric `MAJOR.MINOR.PATCH` versions following [Semantic Versioning](https://semver.org/spec/v2.0.0.html). During initial development, the project uses these conventions.
+
+| Change | Next version from 0.2.0 |
+| --- | --- |
+| Compatible fixes, including packaging corrections | 0.2.1 |
+| Features or a compatibility change during the preview, with migration notes where needed | 0.3.0 |
+| First stable public interface for the scanner, CLI and reports | 1.0.0 |
+
+Phase 4 adds reporting, scan profiles and runtime changes, so this preview advances the minor version. The development phase does not determine the version number. The JSON report schema has its own version, currently `1.1`. Keep `dev.sentry.inspector`, the Windows product name and the per-user installer identity stable across upgrades.
+
+For each release, set the version in `pyproject.toml`, `src/sentry_inspector/__init__.py`, `desktop/package.json`, `desktop/src-tauri/Cargo.toml` and `desktop/src-tauri/tauri.conf.json`. Synchronize both npm root versions and the Sentry entry in Cargo.lock. The sidebar reads package.json. The scanner executable resources use pyproject.toml. Update README and the release notes. Check the lockfile diff before updating the review inventory.
+
+Run `.\.venv\Scripts\python.exe -I -B tools\verify_release.py --metadata-only` before building. The full verifier also checks the numeric and displayed Windows versions, copyright, license file, and package contents. Windows uses a fourth numeric component of zero. Keep the preview label in the release notes. Reserve `vMAJOR.MINOR.PATCH` tags for approved releases and never replace an already released artifact with different bytes under the same version.
 
 ## 1. Prepare a trusted build
 
@@ -30,7 +52,7 @@ cargo test --locked --manifest-path desktop\src-tauri\Cargo.toml -- --include-ig
 .\tools\test_installer.ps1 -Desktop
 ~~~
 
-Add `-Phase3` to the last command when the archived, pinned Phase 3 setup file is available. The [lifecycle suite](README.md#windows-installer-lifecycle) uses disposable installations and synthetic version numbers. It cannot certify a production upgrade between two releases with the same version.
+Add `-Phase3` to the last command when the archived, pinned Phase 3 setup file is available. The [lifecycle suite](README.md#windows-installer-lifecycle) uses a disposable identity and tests the 0.1.0 baseline against the actual current setup version. A clean-system run with the production identity remains necessary.
 
 The verifier checks the version labels, rebuilds notices from reviewed inputs, compares both SHA-256 values and verifies the complete application file list and contents in both packages. It checks the NSIS plugin DLLs against the local bundler and accounts for Tauri's bundle marker in Sentry.exe. Checksums detect changes relative to local inputs. Review the origin and integrity of those inputs separately.
 
@@ -51,9 +73,10 @@ The [supplemental notice sources](release/README.md) identify versions and upstr
 
 ## 4. Resolve before external distribution
 
-- [ ] Confirm the publisher and choose Sentry's own distribution terms. For an open-source release, select and add a project license with the owner's approval. Keep third-party rights and exceptions intact.
+- [x] Apply MIT to Sentry's own code, credit felraine-dev and include the full license in the EXE and ZIP distributions.
+- [x] Advance the private preview to 0.2.0, synchronize manifests and lockfiles, and verify the Windows and CLI versions.
 - [ ] Confirm rights and recipient terms for the CPython-supplied VCRUNTIME140.dll and VCRUNTIME140_1.dll. Review the Microsoft Distributable Code section of the exact Windows Python LICENSE.txt and [Microsoft’s distribution terms](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files). The build checks the two DLLs against Python's copies. It cannot verify publisher authorization or user agreement. Resolve this before sharing builds externally.
-- [ ] Pick a new release version and synchronize the desktop label, Python, npm, Cargo, Tauri and lockfiles. Rebuild and update [release notes](RELEASE_NOTES.md). Keep the installer identity stable for upgrades.
+- [ ] Confirm the publisher and review [release notes](RELEASE_NOTES.md), license scope and distribution rights for the exact public candidate.
 - [ ] Validate a real signed upgrade on clean Windows 10 and 11 x64 systems with and without WebView2. Check the installer language and version prompts, app-open handling, shortcuts, scanner startup, history migration, uninstall choices and cleanup. Test portable use in a fresh folder as a standard user.
 - [ ] Sign and timestamp the intended release with the approved publisher identity. The current build uses `--no-sign`. Establish a signing workflow that verifies inner executables and the final installer, repeats package checks accounting for signatures and regenerates checksums **after** signing. Verify the final signatures and checksums independently.
 - [ ] Obtain approval for the destination, visibility and publication. Supply the two final packages, their updated checksum list and release notes. Confirm the downloaded bytes match the approved artifacts. Never attach a development build or the entire dist folder.
