@@ -331,6 +331,8 @@ function Start-IsolatedDesktop {
     if ($appWindow -eq [IntPtr]::Zero) { throw 'No Sentry window' }
     $script:window = [System.Windows.Automation.AutomationElement]::FromHandle($appWindow)
     $null = Wait-SentryControl 'ready'
+    $version = (Get-Content -LiteralPath "$root\desktop\package.json" -Raw | ConvertFrom-Json).version
+    $null = Wait-SentryControl "Sentry Desktop · v$version"
     $null = Wait-SentryControl 'Scan history is off'
     Select-SentryTab 'Standard'
 }

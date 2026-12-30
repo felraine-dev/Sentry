@@ -23,16 +23,29 @@ PLUGINS = {"nsDialogs.dll", "System.dll", "NSISdl.dll", "StartMenu.dll",
 
 
 def check_version():
-    version = json.loads(read(NATIVE / "tauri.conf.json"))["version"]
-    for actual in (
-        tomllib.loads(read(NATIVE / "Cargo.toml"))["package"]["version"],
-        json.loads(read(ROOT / "desktop/package.json"))["version"],
-        tomllib.loads(read(ROOT / "pyproject.toml"))["project"]["version"],
-    ):
-        require(version == actual, "Inconsistent Sentry versions in package manifests")
-    require(f"Sentry Desktop · v{version}</small>" in read(ROOT / "desktop/src/main.tsx"),
-            "Review desktop version label")
-    print(f"PASS Sentry {version} in desktop, Rust, Tauri and Python manifests")
+    project = tomllib.loads(read(ROOT / "pyproject.toml"))["project"]
+    tauri = json.loads(read(NATIVE / "tauri.conf.json"))
+    cargo = tomllib.loads(read(NATIVE / "Cargo.toml"))["package"]
+    frontend = json.loads(read(ROOT / "desktop/package.json"))
+    npm_lock = json.loads(read(ROOT / "desktop/package-lock.json"))
+    crates = tomllib.loads(read(NATIVE / "Cargo.lock"))["package"]
+    local = [p for p in crates if p["name"] == cargo["name"] and "source" not in p]
+    require(len(local) == 1, "Expected one Sentry package in Cargo.lock")
+    version = project["version"]
+    require(re.fullmatch(r"(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}", version)
+            and max(map(int, version.split("."))) <= 65535, "Expected a numeric Windows release version")
+    for item in (tauri, cargo, frontend, npm_lock, npm_lock["packages"][""], local[0]):
+        require(version == item["version"], "Inconsistent Sentry versions in manifests or lockfiles")
+    for item in (project, tauri["bundle"], cargo, frontend, npm_lock["packages"][""]):
+        require(item["license"] == "MIT", "Review Sentry license metadata")
+    require(frontend["private"] is True and cargo["publish"] is False, "Review package publication flags")
+    license_text = read(ROOT / "LICENSE")
+    require(license_text.startswith("MIT License\n\n" + tauri["bundle"]["copyright"] + "\n"),
+            "Sentry license and copyright do not match")
+    scanner = read(ROOT / "src/sentry_inspector/__init__.py")
+    require(f'__version__ = "{version}"' in scanner.splitlines(), "Review scanner version")
+    print(f"PASS Sentry {version} and MIT metadata across manifests and lockfiles")
+    return version
 
 
 def check_names(names, expected):

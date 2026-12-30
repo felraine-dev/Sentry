@@ -5,6 +5,7 @@ from dataclasses import asdict
 import json
 import sys
 
+from . import __version__
 from .limits import DOWNLOAD_SECONDS, PROFILES, Limits
 from .rules import RULES
 
@@ -81,6 +82,7 @@ def scan_options(inspect):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="sentry", description="Inspect before you execute.")
+    parser.add_argument("--version", action="version", version=f"Sentry {__version__}")
     commands = parser.add_subparsers(required=True, dest="action")
     rules = commands.add_parser("rules")
     rules.add_argument("operation", choices=["list"])

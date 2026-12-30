@@ -22,6 +22,7 @@ import {
   HardDrive,
 } from "lucide-react";
 import "@fontsource-variable/inter";
+import { version as appVersion } from "../package.json";
 import "./style.css";
 import mark from "../mark.svg";
 import { Hero } from "./Hero";
@@ -426,7 +427,7 @@ function App() {
             <i data-ready={ready} />
             Engine {ready.toLowerCase()}
           </div>
-          <small>Sentry Desktop · v0.1.0</small>
+          <small>{`Sentry Desktop · v${appVersion}`}</small>
         </div>
       </aside>
       <main>

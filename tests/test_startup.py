@@ -2,10 +2,19 @@
 from pathlib import Path
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_cli_version_matches_project(tmp_path):
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
+    result = subprocess.run([sys.executable, "-I", "-B", str(ROOT / "sentry.py"), "--version"],
+                            cwd=tmp_path, check=True, capture_output=True, text=True, timeout=10)
+    assert result.stdout.strip() == f"Sentry {version}"
+    assert not result.stderr
 
 
 @pytest.mark.parametrize("mode", ["catalog", "local", "parser"])

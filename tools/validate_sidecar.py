@@ -8,6 +8,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from time import monotonic
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / "dist" / "sentry-engine-x86_64-pc-windows-msvc.exe"
@@ -47,6 +48,7 @@ def run(command, args, cwd, env, code=0):
 def main():
     check(sys.platform == "win32" and BINARY.is_file() and DESKTOP.is_dir(),
           "Build both Windows sidecar layouts first")
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     with TemporaryDirectory(prefix="sentry-test-") as temp:
         base = Path(temp)
         install = base / "Sentry install \u03a9"
@@ -76,6 +78,9 @@ def main():
                 location.mkdir()
                 shutil.copyfile(BINARY, executable)
             packaged = [str(executable)]
+            displayed = subprocess.check_output([*packaged, "--version"], cwd=install, env=env,
+                                                text=True, timeout=40).strip()
+            check(displayed == f"Sentry {version}", "Wrong scanner version")
             result, sidecar_ms = run(packaged, args, location, env)
             check(result == expected, "Source and sidecar differ")
             limited, _ = run(packaged, args + ["--max-files", "1"], location, env, 1)
