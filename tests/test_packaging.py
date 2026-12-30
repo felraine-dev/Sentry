@@ -1,11 +1,14 @@
 """Offline regression checks for the Windows packaging tools."""
+from hashlib import sha256
 from pathlib import Path
 from runpy import run_path
+from zipfile import ZipFile
 
 import pytest
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 runtime_binaries = run_path(str(TOOLS / "build_sidecar.py"))["runtime_binaries"]
+notices = run_path(str(TOOLS / "release_notices.py"))
 
 
 def test_native_sources(tmp_path):
@@ -30,3 +33,39 @@ def test_reject_unreviewed_binary(tmp_path, source):
     file.touch()
     with pytest.raises(ValueError, match="Unreviewed"):
         list(runtime_binaries([(file.name, str(file), "BINARY")], tmp_path / "Python", tmp_path))
+
+
+def test_notice_catalog_keeps_attributions_and_exact_sources(tmp_path):
+    source = tmp_path / "example-1.crate"
+    source.write_bytes(b"synthetic fixture")
+    book = notices["Catalog"]()
+    book.add("Example A", ["shared text"])
+    book.add("Example B", ["shared text"])
+    book.sources[source.name] = source
+    book.write(tmp_path)
+    text = (tmp_path / notices["NOTICE"]).read_text("utf8")
+    assert "Example A\nExample B" in text and text.count("shared text") == 1
+    assert sha256(source.read_bytes()).hexdigest() in text
+    with ZipFile(tmp_path / notices["SOURCES"]) as archive:
+        assert archive.read(source.name) == source.read_bytes()
+
+
+def test_missing_text_and_sources_block_notices(tmp_path):
+    book = notices["Catalog"]()
+    for documents in ([], ["   "]):
+        with pytest.raises(ValueError, match="license"):
+            book.add("Missing", documents)
+    with pytest.raises(ValueError, match="source inventory"):
+        book.write(tmp_path)
+
+
+def test_changed_inventory_requires_review(tmp_path):
+    review = notices["check_review"]
+    path = tmp_path / "reviewed.json"
+    with pytest.raises(ValueError, match="Review"):
+        review({}, path, False)
+    path.write_text('{"dependency": "1"}', encoding="utf8")
+    assert not review({"dependency": "1"}, path, False)
+    with pytest.raises(ValueError, match="Review"):
+        review({"dependency": "2"}, path, False)
+    assert "Do not distribute" in review({"dependency": "2"}, path, True)
