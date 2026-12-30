@@ -13,7 +13,8 @@ from zipfile import ZipFile
 # -I omits the script directory. Import only from this trusted checkout.
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from release_notices import LOADER, NATIVE, NOTICE, ROOT, SOURCES, digest, generate, read, require
+from build_sidecar import VC_PREFIXES, VC_RUNTIME
+from release_notices import EXTRA, LOADER, NATIVE, NOTICE, ROOT, SOURCES, digest, generate, read, require
 
 DIST = ROOT / "dist"
 SETUP = "Sentry-Setup-x64.exe"
@@ -89,14 +90,43 @@ def portable_files(path, expected):
             require(sha256(archive.read(name)).hexdigest() == checksum, f"Portable ZIP mismatch for {name}")
 
 
+def check_runtime(expected, notices, python):
+    """Check the app-local runtime and the notices shared by both packages."""
+    copies = set()
+    for name, checksum in expected.items():
+        filename = Path(name).name
+        lower = filename.lower()
+        require(lower != "ucrtbase.dll" and not lower.startswith(("api-ms-win-", "vc_redist.")),
+                f"Unexpected system runtime or installer in {name}")
+        if lower.startswith(VC_PREFIXES):
+            require(lower in VC_RUNTIME and name == f"sentry-runtime/{filename}" and lower not in copies,
+                    f"Unexpected Visual C++ runtime in {name}")
+            require(checksum == digest(python / filename), f"Runtime differs from CPython in {name}")
+            copies.add(lower)
+    require(copies == VC_RUNTIME, "Missing Visual C++ runtime")
+    license_text = read(python / "LICENSE.txt")
+    require("Additional Conditions for this Windows binary build" in license_text
+            and license_text in notices, "Missing CPython Windows license or runtime conditions")
+    for name in ("webview2-LICENSE.txt", "webview2-NOTICE.txt"):
+        document = read(EXTRA / name)
+        require(document and document in notices, f"Missing {name} in package notices")
+
+
+def check_installer_script(script):
+    lines = {line.strip() for line in script.splitlines()}
+    require('SetCompressor /SOLID "zlib"' in lines, "Review NSIS compression terms")
+    require('!define INSTALLMODE "currentUser"' in lines, "Review installer scope")
+    require('!define INSTALLWEBVIEW2MODE "downloadBootstrapper"' in lines
+            and '!define WEBVIEW2BOOTSTRAPPERPATH ""' in lines
+            and '!define WEBVIEW2INSTALLERPATH ""' in lines, "Review WebView2 deployment terms")
+
+
 def setup_files(seven, expected):
     installer = str(DIST / SETUP)
     listing = subprocess.check_output([seven, "l", "-ba", "-slt", installer], text=True)
     names = [name.replace("\\", "/") for name in re.findall("^Path = (.+)$", listing, re.M)]
     check_names(names, set(expected) | {"$PLUGINSDIR/" + name for name in PLUGINS})
-    nsis = NATIVE / "target/release/nsis/x64/installer.nsi"
-    require('SetCompressor /SOLID "zlib"' in read(nsis), "Review NSIS compression terms")
-    require('!define INSTALLMODE "currentUser"' in read(nsis), "Review installer scope")
+    check_installer_script(read(NATIVE / "target/release/nsis/x64/installer.nsi"))
     with TemporaryDirectory(dir=ROOT / "build", prefix="release-check-") as tmp:
         subprocess.run([seven, "x", installer, "-o" + tmp], stdout=subprocess.DEVNULL, check=True)
         for name, checksum in expected.items():
@@ -138,6 +168,9 @@ def main():
     for file in (engine / "sentry-runtime").rglob("*"):
         if file.is_file():
             expected[file.relative_to(engine).as_posix()] = digest(file)
+    notices = read(ROOT / "build/release" / NOTICE)
+    check_runtime(expected, notices, Path(sys.base_prefix))
+    print("PASS Visual C++ files from CPython, Windows license and WebView2 notices")
     portable_files(DIST / PORTABLE, expected)
     print(f"PASS Portable ZIP contains exactly {len(expected)} verified files")
     # Tauri stamps NSIS into the unbundled executable while constructing the installer.
@@ -147,7 +180,7 @@ def main():
     expected["Sentry.exe"] = sha256(binary.replace(marker, marker[:-3] + b"NSS")).hexdigest()
     setup_files(args.seven_zip, expected)
     print("PASS Installer files, NSIS plugins, release checksums, notices and MPL sources")
-    print("Private package checks only. Review publication requirements in RELEASING.md.")
+    print("Private package checks only. Confirm redistribution rights separately in RELEASING.md.")
 
 
 if __name__ == "__main__":

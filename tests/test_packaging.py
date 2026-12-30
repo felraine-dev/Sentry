@@ -58,6 +58,50 @@ def test_vc_runtime_requires_original_names_and_python_root(tmp_path):
             list(runtime_binaries([(dest, str(python / src), "BINARY")], python, tmp_path))
 
 
+def test_runtime_checks_require_original_dlls_and_complete_notices(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(TOOLS))
+    import verify_release as release
+
+    files = {}
+    for name in ("VCRUNTIME140.dll", "VCRUNTIME140_1.dll"):
+        (tmp_path / name).write_bytes(name.encode())
+        files["sentry-runtime/" + name] = release.digest(tmp_path / name)
+    license_text = "Additional Conditions for this Windows binary build\nsynthetic conditions"
+    (tmp_path / "LICENSE.txt").write_text(license_text, encoding="utf8")
+    docs = [license_text, release.read(release.EXTRA / "webview2-LICENSE.txt"),
+            release.read(release.EXTRA / "webview2-NOTICE.txt")]
+    text = "\n\n".join(docs)
+    release.check_runtime(files, text, tmp_path)
+    for doc in docs:
+        with pytest.raises(ValueError, match="Missing"):
+            release.check_runtime(files, text.replace(doc, doc[:-1]), tmp_path)
+    with pytest.raises(ValueError, match="Missing Visual"):
+        release.check_runtime({}, text, tmp_path)
+    for name in ("ucrtbase.dll", "API-MS-WIN-crt-time.dll", "vc_redist.x64.exe", "msvcp140.dll",
+                 "sentry-runtime/vcruntime140.dll", "nested/VCRUNTIME140_1.dll"):
+        with pytest.raises(ValueError, match="Unexpected"):
+            release.check_runtime({**files, name: "extra"}, text, tmp_path)
+    (tmp_path / "VCRUNTIME140.dll").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="differs from CPython"):
+        release.check_runtime(files, text, tmp_path)
+
+
+def test_installer_requires_download_only_webview2(monkeypatch):
+    monkeypatch.syspath_prepend(str(TOOLS))
+    import verify_release as release
+
+    script = """  SetCompressor /SOLID "zlib"
+!define INSTALLMODE "currentUser"
+!define INSTALLWEBVIEW2MODE "downloadBootstrapper"
+!define WEBVIEW2BOOTSTRAPPERPATH ""
+!define WEBVIEW2INSTALLERPATH ""
+"""
+    release.check_installer_script(script)
+    for old in ("downloadBootstrapper", "WEBVIEW2BOOTSTRAPPERPATH", "WEBVIEW2INSTALLERPATH"):
+        with pytest.raises(ValueError, match="WebView2"):
+            release.check_installer_script(script.replace(old, "changed"))
+
+
 def test_notice_catalog_keeps_attributions_and_exact_sources(tmp_path):
     source = tmp_path / "example-1.crate"
     source.write_bytes(b"synthetic fixture")
