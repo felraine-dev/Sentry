@@ -13,7 +13,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
-if ($Action -in 'Capture', 'SignUninstaller') {
+$hook = $Action -in 'Capture', 'SignUninstaller'
+if ($hook) {
     if ((Split-Path -Leaf $PSScriptRoot) -ne 'nsis' -or
         (Test-Path -LiteralPath "$PSScriptRoot\uninstall.exe")) {
         throw 'Run the uninstaller hook only in a fresh NSIS staging directory.'
@@ -21,16 +22,28 @@ if ($Action -in 'Capture', 'SignUninstaller') {
 }
 if ($Action -ne 'Preflight') {
     $file = Get-Item -LiteralPath $Path
-    if ($file.PSIsContainer -or $file.Extension -ne '.exe' -or
+    if ($file.PSIsContainer -or (!$hook -and $file.Extension -ne '.exe') -or
         $file.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
         throw 'Expected an ordinary Windows executable.'
     }
     $Path = $file.FullName
 }
-if ($Action -eq 'Capture') {
-    # The rehearsal has no access to a signing operation.
+if ($hook) {
+    # NSIS passes a temporary file. Use an EXE copy for Authenticode and
+    # give the verified bytes back to NSIS before it embeds the uninstaller.
+    $work = (Split-Path -Parent $PSScriptRoot) + '\'
+    if (!$Path.StartsWith($work, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "NSIS output must stay in the current staging directory. Received $Path"
+    }
+    $temporary = $Path
     Copy-Item -LiteralPath $Path -Destination "$PSScriptRoot\uninstall.exe"
-    return
+    $Path = "$PSScriptRoot\uninstall.exe"
+    $file = Get-Item -LiteralPath $Path
+    if (!$env:SENTRY_VERSION -or $file.VersionInfo.ProductName -ne 'Sentry' -or
+        $file.VersionInfo.ProductVersion -ne $env:SENTRY_VERSION) {
+        throw 'NSIS uninstaller product or version mismatch.'
+    }
+    if ($Action -eq 'Capture') { return }
 }
 
 if ($Thumbprint -notmatch '\A[0-9a-fA-F]{40}\z') {
@@ -46,6 +59,11 @@ if ($tool.Name -ne 'signtool.exe' -or $tool.VersionInfo.OriginalFilename -ne 'si
 }
 
 if ($Action -ne 'Verify') {
+    if ($Action -eq 'Sign' -and (!$env:SENTRY_VERSION -or
+        $file.Name -notin 'Sentry.exe', 'sentry-engine.exe', 'Sentry-Setup-x64.exe' -or
+        $file.VersionInfo.ProductName -ne 'Sentry' -or $file.VersionInfo.ProductVersion -ne $env:SENTRY_VERSION)) {
+        throw 'Expected a staged Sentry application, scanner or installer of the reviewed version.'
+    }
     $uri = $null
     if (![uri]::TryCreate($TimestampUrl, [UriKind]::Absolute, [ref]$uri) -or
         $uri.Scheme -ne 'https' -or !$uri.Host -or $uri.UserInfo -or $uri.Query -or $uri.Fragment) {
@@ -86,6 +104,9 @@ if ($result.Status -ne 'Valid' -or $result.SignatureType -ne 'Authenticode' -or
     throw 'Expected an embedded, timestamped signature from the approved publisher.'
 }
 if ($Action -eq 'SignUninstaller') {
-    Copy-Item -LiteralPath $Path -Destination "$PSScriptRoot\uninstall.exe"
+    Copy-Item -LiteralPath $Path -Destination $temporary -Force
+    if ((Get-FileHash -LiteralPath $Path).Hash -ne (Get-FileHash -LiteralPath $temporary).Hash) {
+        throw 'Signed uninstaller changed during handoff to NSIS.'
+    }
 }
 Write-Output "PASS Publisher and timestamp on $($file.Name)"
