@@ -2,6 +2,8 @@
 
 **Private preview · unsigned · Phase 4**
 
+Keep these Windows builds private while [Microsoft runtime redistribution rights and recipient terms](release/MICROSOFT-RUNTIME.md) remain unconfirmed.
+
 Inspect before you execute.
 
 Sentry inspects local folders and public GitHub snapshots without running repository code. Review the evidence and skipped files before deciding whether to use a project. Zero findings cannot establish safety.

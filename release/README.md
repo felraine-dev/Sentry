@@ -2,6 +2,8 @@
 
 These files supplement the license texts installed by the package managers. They are inputs to the Windows desktop build. They do not grant a license to Sentry itself. Retain the upstream wording and attribution when updating them. The checked-in copies normalize line endings and trailing spaces.
 
+The [Microsoft runtime review](MICROSOFT-RUNTIME.md) covers the Visual C++ files supplied through Python, the WebView2 deployment method and how to compare the Windows packages with upstream archives.
+
 | Local files under licenses | Exact upstream material |
 | --- | --- |
 | webview2-LICENSE.txt and webview2-NOTICE.txt | [Microsoft.Web.WebView2 1.0.3800.47](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47) package root LICENSE.txt and NOTICE.txt. Its runtimes/win-x64/native/WebView2Loader.dll matched the GNU build byte for byte. |

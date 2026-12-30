@@ -2,6 +2,8 @@
 
 The current build is a **private, unsigned 0.2.0 preview**. The release checks verify contents. Publishing, signing and changing repository visibility remain separate decisions.
 
+**Hold external binary distribution, including free previews.** See the [Microsoft runtime review](release/MICROSOFT-RUNTIME.md) for the verified files, open licensing questions and draft support inquiry.
+
 ## Licensing strategy
 
 The owner chose the [MIT License](LICENSE) for Sentry's original code and documentation, copyright (c) 2026 felraine-dev. Preserve the copyright and permission notice with copies or substantial portions of Sentry, including commercial distributions. The [OSI text](https://opensource.org/license/mit) describes the grant and warranty disclaimer. Private hosting controls access to this repository. Recipients of MIT-licensed code may exercise the rights in that license.
@@ -56,6 +58,8 @@ Add `-Phase3` to the last command when the archived, pinned Phase 3 setup file i
 
 The verifier checks the version labels, rebuilds notices from reviewed inputs, compares both SHA-256 values and verifies the complete application file list and contents in both packages. It checks the NSIS plugin DLLs against the local bundler and accounts for Tauri's bundle marker in Sentry.exe. Checksums detect changes relative to local inputs. Review the origin and integrity of those inputs separately.
 
+Use [the offline archive comparison](release/MICROSOFT-RUNTIME.md#reproduce-the-checks) to verify the Python native files, WebView2 loader and notices against upstream packages. Check the Visual C++ signatures on Windows. Repeat this review when updating the runtime or delivery method.
+
 Only the two Windows desktop packages are candidates. Keep the CLI, individual DLLs, development and staging folders, source trees under build, logs, scans and benchmarks out of the release. The standalone CLI lacks its own accompanying notice bundle.
 
 ## 3. Check redistribution
@@ -75,7 +79,9 @@ The [supplemental notice sources](release/README.md) identify versions and upstr
 
 - [x] Apply MIT to Sentry's own code, credit felraine-dev and include the full license in the EXE and ZIP distributions.
 - [x] Advance the private preview to 0.2.0, synchronize manifests and lockfiles, and verify the Windows and CLI versions.
-- [ ] Confirm rights and recipient terms for the CPython-supplied VCRUNTIME140.dll and VCRUNTIME140_1.dll. Review the Microsoft Distributable Code section of the exact Windows Python LICENSE.txt and [Microsoft’s distribution terms](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files). The build checks the two DLLs against Python's copies. It cannot verify publisher authorization or user agreement. Resolve this before sharing builds externally.
+- [x] Compare the 0.2.0 runtime and notices with the Python.org and WebView2 packages. Review the Windows license conditions and record [the evidence](release/MICROSOFT-RUNTIME.md).
+- [ ] Confirm the publisher's right to distribute the two Python-supplied Visual C++ DLLs and Microsoft code linked into the Windows Python binaries. Record the applicable terms and scope.
+- [ ] Confirm and test how distributors and external users agree to any required Microsoft protections for both the installer and direct ZIP downloads.
 - [ ] Confirm the publisher and review [release notes](RELEASE_NOTES.md), license scope and distribution rights for the exact public candidate.
 - [ ] Validate a real signed upgrade on clean Windows 10 and 11 x64 systems with and without WebView2. Check the installer language and version prompts, app-open handling, shortcuts, scanner startup, history migration, uninstall choices and cleanup. Test portable use in a fresh folder as a standard user.
 - [ ] Sign and timestamp the intended release with the approved publisher identity. The current build uses `--no-sign`. Establish a signing workflow that verifies inner executables and the final installer, repeats package checks accounting for signatures and regenerates checksums **after** signing. Verify the final signatures and checksums independently.
