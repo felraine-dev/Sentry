@@ -86,6 +86,17 @@ def signed_payload(folder, version, portable, installed):
     return targets["uninstall.exe"]
 
 
+def check_beta_notes(manifest, notes):
+    """Keep the unsigned disclosure and both published hashes tied to this candidate."""
+    require(re.search(r"\bunsigned\b", notes.split("\n## ", 1)[0], re.I),
+            "Disclose the unsigned beta at the top of RELEASE_NOTES.md")
+    for name, key in ((SETUP, "setup"), (PORTABLE, "zip")):
+        rows = re.findall(rf"^\|[ \t]*`?{re.escape(name)}`?[ \t]*\|[ \t]*`?([0-9a-fA-F]{{64}})`?[ \t]*\|",
+                          notes, re.M)
+        require([value.lower() for value in rows] == [manifest[key]],
+                f"Update the {name} checksum in RELEASE_NOTES.md")
+
+
 def build_kit(seven, signed, check=False):
     version, portable, installed = verify_unsigned(seven)
     source = ROOT / "build/signing/signed" if signed else DIST
@@ -122,6 +133,9 @@ def build_kit(seven, signed, check=False):
         print(f"Runner SHA256 {manifest['runner']}")
         print(f"Manifest SHA256 {checksum}")
         if check:
+            if not signed and version == UNSIGNED_BETA_VERSION:
+                check_beta_notes(manifest, read(ROOT / "RELEASE_NOTES.md"))
+                print("PASS Unsigned beta disclosure and both release note checksums")
             return check_results(destination, manifest, checksum)
         print("Keep the hashes independently. Kit preparation does not test an OS.")
         return True

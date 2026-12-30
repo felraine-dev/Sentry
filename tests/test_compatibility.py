@@ -69,6 +69,17 @@ def test_unsigned_permission_does_not_transfer_to_other_versions(kit, tmp_path, 
     assert kit.check_results(tmp_path, manifest, "test")
 
 
+def test_beta_notes_require_disclosure_and_both_matching_hashes(kit):
+    manifest = {"setup": "1" * 64, "zip": "2" * 64}
+    rows = [f"| `{name}` | `{manifest[key]}` |" for name, key in ((kit.SETUP, "setup"), (kit.PORTABLE, "zip"))]
+    text = "# Release\n\n**Unsigned first beta**\n\n" + "\n".join(rows)
+    kit.check_beta_notes(manifest, text)
+    for change in (text.replace("Unsigned", "Signed"), text.replace("1" * 64, "0" * 64),
+                   text.replace(rows[1], ""), text + "\n" + rows[0]):
+        with pytest.raises(ValueError, match="RELEASE_NOTES"):
+            kit.check_beta_notes(manifest, change)
+
+
 def test_signed_kit_reuses_only_the_corresponding_build(kit, tmp_path, monkeypatch):
     source = tmp_path / "unsigned"
     destination = tmp_path / "signed"
