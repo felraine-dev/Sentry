@@ -6,6 +6,8 @@ Windows cannot verify the publisher of these unsigned Sentry executables. [Smart
 
 Keep these Windows builds private while [Microsoft runtime redistribution rights and recipient terms](release/MICROSOFT-RUNTIME.md) remain unconfirmed.
 
+**Security hold.** These packages include SQLite 3.50.2, affected by [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html). Keep the local history database and its companion files under your control. Sentry reads repository files as data and uses its own databases. The [release checklist](RELEASING.md) tracks the update and retesting.
+
 Inspect before you execute.
 
 Sentry inspects local folders and public GitHub snapshots without running repository code. Review the evidence and skipped files before deciding whether to use a project. Zero findings cannot establish safety.

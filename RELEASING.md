@@ -4,6 +4,10 @@ The owner chose **an unsigned first beta for Sentry 0.2.0**. Use the verified in
 
 **Hold external binary distribution, including free previews.** See the [Microsoft runtime review](release/MICROSOFT-RUNTIME.md) for the verified files, open licensing questions and draft support inquiry.
 
+**Security hold for the current packages.** The 0.2.0 builds identified in [the release notes](RELEASE_NOTES.md) bundle SQLite 3.50.2 through `rusqlite` 0.37.0 and `libsqlite3-sys` 0.35.0. [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html) describes a local memory disclosure involving a database and its write-ahead log. Sentry uses an unnamed temporary database for scan details and a fixed application data path for history. The scanner does not open repository files as SQLite databases. The advisory matters if a less trusted party can supply or replace the history database and its log.
+
+Upgrade the bundled library before distribution. [rusqlite 0.41.0](https://docs.rs/crate/rusqlite/0.41.0) uses the patched `libsqlite3-sys` 0.39 series. Check the selected versions against current advisories, review the changed Cargo inventory and notices, rebuild both packages and confirm the SQLite version in the new executable. Repeat history, export, installer and clean Windows tests with the new hashes. Preserve results for the previous candidate separately.
+
 ## Licensing strategy
 
 The owner chose the [MIT License](LICENSE) for Sentry's original code and documentation, copyright (c) 2026 felraine-dev. Preserve the copyright and permission notice with copies or substantial portions of Sentry, including commercial distributions. The [OSI text](https://opensource.org/license/mit) describes the grant and warranty disclaimer. Private hosting controls access to this repository. Recipients of MIT-licensed code may exercise the rights in that license.
@@ -46,13 +50,33 @@ If the inventory changes, compare `build\release\inventory.json` with the target
 
 ## 2. Verify the candidate
 
+### Security and regression review
+
+Run the offline checks from the trusted checkout. Review skipped tests individually. Include the Windows filesystem cases for junctions, hard links and file replacement. Confirm that analysis keeps fixtures unchanged, reports escape untrusted text and secrets stay out of exports and advisory requests. Use the synthetic suites for comparison across versions. They cannot establish detection rates on unfamiliar projects.
+
+~~~powershell
+.\.venv\Scripts\python.exe -I -B -m pytest -q -rs
+.\.venv\Scripts\python.exe -I -B tests\measure.py --extended --repeat 3
+.\.venv\Scripts\python.exe -I -B tools\validate_large.py large --fill-folders
+npm --prefix desktop test
+.\desktop\node_modules\.bin\tsc.cmd --noEmit -p .\desktop\tsconfig.json
+~~~
+
+The preflight checks the local WebView entry point, [Content Security Policy](https://v2.tauri.app/security/csp/), global API setting and [Tauri capabilities](https://v2.tauri.app/security/capabilities/). Review changes to these settings, Windows overrides and the commands registered in `desktop/src-tauri/src/main.rs`. The configuration checks cover the source settings. Review the native handlers and their input validation separately.
+
+### Package and desktop checks
+
 Run against the unsigned artifacts. The installer check uses 7-Zip for inspection. It never installs the production executable. If 7z.exe is outside PATH, pass `--seven-zip` to the verifier and `-SevenZip` to the lifecycle test with the absolute path to the trusted tool.
 
 ~~~powershell
 .\.venv\Scripts\python.exe -I -B tools\verify_release.py
 cargo test --locked --manifest-path desktop\src-tauri\Cargo.toml -- --include-ignored
+.\tools\test_desktop.ps1 -CrashRecovery
+.\tools\test_desktop.ps1 -Installer
 .\tools\test_installer.ps1 -Desktop
 ~~~
+
+Use an interactive standard-user Windows session. Before opening either archive the desktop test compares its checksum with the local build manifest. Before launch it compares the extracted executables, loader, supporting files and scanner runtime with their build inputs. A mismatch requires investigation. Use `-Scale` on the portable test to exercise 100,000 local files, paging and search.
 
 Add `-Phase3` to the last command when the archived, pinned Phase 3 setup file is available. The [lifecycle suite](README.md#windows-installer-lifecycle) uses a disposable identity and tests the 0.1.0 baseline against the actual current setup version. A clean-system run with the production identity remains necessary.
 
@@ -77,7 +101,7 @@ Prepare a private [Windows compatibility kit](release/WINDOWS-TESTING.md) from t
 
 Use these commands as written for the unsigned first beta. For a later signed candidate add `--signed` to both commands and retain the matching signing record. Use the same checkout and inputs throughout. Keep the independently recorded runner and manifest hashes. Copy back only the guest `result-*.json` records to the corresponding folder under `build\compatibility`. Retain the image and interactive test notes privately. Test results are local records with an operator-declared environment. Review their origin and details independently.
 
-For the first beta, the second command checks the unsigned disclosure and both hashes in the release notes. It requires a passing installed and portable report on each OS for the exact candidate. Development reports do not count. Missing, failed, malformed or mismatched evidence blocks the check, as does an unsigned version other than 0.2.0. The check compares signature mode, manifest, package hashes, version, OS build and WebView2 registration. A passing summary still requires review of the [interactive matrix](release/WINDOWS-TESTING.md#interactive-release-matrix). Keep failures for investigation. Repeat the tests after changing any release artifact.
+For the first beta, the second command checks the unsigned disclosure and both hashes in the release notes. It checks for bundled SQLite 3.54.0 or later in the verified notices and reports Windows coverage independently. It requires a passing installed and portable report on each OS for the exact candidate. Development reports do not count. Missing, failed, malformed or mismatched evidence blocks the check, as does an unsigned version other than 0.2.0. The check compares signature mode, manifest, package hashes, version, OS build and WebView2 registration. A passing summary still requires review of the [interactive matrix](release/WINDOWS-TESTING.md#interactive-release-matrix). Keep failures for investigation. Repeat the tests after changing any release artifact.
 
 ## 3. Check redistribution
 
@@ -101,6 +125,8 @@ The [supplemental notice sources](release/README.md) identify versions and upstr
 - [ ] Confirm and test how distributors and external users agree to any required Microsoft protections for both the installer and direct ZIP downloads.
 - [ ] Confirm the publisher and review [release notes](RELEASE_NOTES.md), license scope and distribution rights for the exact public candidate.
 - [x] Check the private 0.2.0 packages on the Windows 11 development host, including portable recovery, isolated upgrade, repair, uninstall and the PowerShell 5.1 portable smoke test.
+- [x] Run the [security and regression review](#security-and-regression-review) on the private 0.2.0 candidate. The host covered NTFS junctions and hard links. The real file symlink case requires a user or test image permitted to create symbolic links.
+- [ ] Replace the affected bundled SQLite, recheck advisories, review updated notices and test the rebuilt packages. Run the file symlink case on a suitable Windows test image.
 - [x] Record the owner's choice to ship 0.2.0 as an unsigned first beta. No certificate, signing service or timestamp is required for this beta.
 - [ ] Collect and independently review all four unsigned portable and installed smoke results on clean Windows 10 22H2 x64 and Windows 11 x64 images.
 - [ ] Validate a real upgrade with the exact beta on clean Windows 10 and 11 x64 systems. Check WebView2 presence and missing-runtime handling where available, language and version prompts, app-open handling, shortcuts, startup, history migration, uninstall choices and cleanup. Test portable use in a fresh folder as a standard user.
