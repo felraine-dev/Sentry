@@ -30,7 +30,7 @@ See [the full profile limits](desktop.md#scan-profiles) for file counts, time an
 
 ~~~powershell
 .\.venv\Scripts\python.exe -I sentry.py scan .\src --profile deep --format json
-.\.venv\Scripts\python.exe -I sentry.py scan .\src --profile large `--progress`
+.\.venv\Scripts\python.exe -I sentry.py scan .\src --profile large --progress
 ~~~
 
 Use `--exclude-generated` to skip build and dependency directories. See [the exclusions](desktop.md#scan-profiles) before enabling it. GitHub archive validation and download limits still apply to the whole snapshot.
@@ -129,7 +129,7 @@ Local scans and previews are offline. A GitHub preview downloads a fresh snapsho
 
 ~~~powershell
 $target = 'C:\Path\To\Repository'
-.\.venv\Scripts\python.exe -I sentry.py scan $target `--osv`-preview
+.\.venv\Scripts\python.exe -I sentry.py scan $target --osv-preview
 ~~~
 
 Choose only public packages whose names and versions you are willing to disclose. Sentry cannot determine whether an internal package shares a name with a public package. Private coordinates can appear in your local preview. Never paste a command supplied by a repository.
@@ -137,7 +137,7 @@ Choose only public packages whose names and versions you are willing to disclose
 The example below works only when the preview contains both example coordinates. Replace them with your selections. Repeat `--osv` for up to 50 entries. The complete selection is checked against a fresh scan before any request. An unknown label cancels the request. No wildcard or automatic approval is supported.
 
 ~~~powershell
-.\.venv\Scripts\python.exe -I sentry.py scan $target `--osv` 'PyPI:jinja2@2.4.1' `--osv` 'npm:lodash@4.17.20' --format json
+.\.venv\Scripts\python.exe -I sentry.py scan $target --osv 'PyPI:jinja2@2.4.1' --osv 'npm:lodash@4.17.20' --format json
 ~~~
 
 **What leaves your machine** — Sentry sends each selected ecosystem, package name and exact version to [OSV querybatch](https://google.github.io/osv.dev/post-v1-querybatch/) over HTTPS. Additional pages use OSV-issued page tokens. OSV can see normal connection metadata such as your IP address. No source files, paths, credentials, markers, registry URLs or manifests are included. Selected names can remain in shell history.
