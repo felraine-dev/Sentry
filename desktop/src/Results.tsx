@@ -38,19 +38,24 @@ function Review({ items }: { items: Rule[] }) {
   const current = list.find((row) => row.item === selected) ?? list[0];
   const chosen = current?.item;
   const f = current?.matches[0];
+  function selectLevel(value: string) {
+    filter(value === level ? "" : value);
+    more(50);
+  }
   return (
     <>
-      <div className="levels">
+      <div className="levels" role="group" aria-label="Filter by severity">
+        <button aria-pressed={!level} onClick={() => selectLevel("")}>
+          All <strong>{items.length}</strong>
+        </button>
         {severity.map((s) => (
           <button
             key={s}
             aria-pressed={level === s}
-            onClick={() => {
-              filter(level === s ? "" : s);
-              more(50);
-            }}
+            onClick={() => selectLevel(s)}
           >
-            <span className={"badge " + s}>{s}</span>
+            <span className={"signal " + s} aria-hidden="true" />
+            {s}
             <strong>{items.filter((x) => x.severity === s).length}</strong>
           </button>
         ))}
@@ -74,17 +79,21 @@ function Review({ items }: { items: Rule[] }) {
             : "No findings recorded. Check scan coverage for skipped files and limitations."}
         </div>
       ) : (
-        <div className="split">
-          <div className="panel list">
+        <div className="split panel">
+          <div
+            className="list"
+            role="group"
+            aria-label="Matching rules and findings"
+          >
             {list.slice(0, limit).map(({ item: r, matches }, i) => (
               <button
                 key={i}
                 aria-pressed={r === chosen}
                 onClick={() => select(r)}
               >
-                <div>
-                  <span className={"badge " + r.severity}>{r.severity}</span>{" "}
-                  {r.rule_id}
+                <div className="ruleMeta">
+                  <span className={"badge " + r.severity}>{r.severity}</span>
+                  <code>{r.rule_id}</code>
                   {matches.length > 1 &&
                     " · " + matches.length.toLocaleString() + " matches"}
                 </div>
@@ -96,11 +105,18 @@ function Review({ items }: { items: Rule[] }) {
               <button onClick={() => more(limit + 50)}>Show more</button>
             )}
           </div>
-          <article className="panel block detail" key={f?.id || chosen.rule_id}>
-            <span className={"badge " + chosen.severity}>
-              {chosen.severity}
-            </span>{" "}
-            {chosen.rule_id} · {chosen.confidence} confidence
+          <article
+            className="detail"
+            key={f?.id || chosen.rule_id}
+            aria-label={chosen.title}
+          >
+            <div className="ruleMeta">
+              <span className={"badge " + chosen.severity}>
+                {chosen.severity}
+              </span>
+              <code>{chosen.rule_id}</code>
+              <span>{chosen.confidence} confidence</span>
+            </div>
             <h2>{chosen.title}</h2>
             <p>{chosen.explanation}</p>
             {f && (
@@ -110,7 +126,7 @@ function Review({ items }: { items: Rule[] }) {
                 </h3>
                 {pathHint(f.path) && <p>{pathHint(f.path)}</p>}
                 {current.matches.map((match) => (
-                  <div key={match.id}>
+                  <div className="evidence" key={match.id}>
                     <code>
                       {safeText(match.id)} · {safeText(match.path)}
                       {match.line_start ? ":" + match.line_start : ""}
@@ -141,8 +157,10 @@ function Review({ items }: { items: Rule[] }) {
 export function Catalog({ rules }: { rules: Rule[] }) {
   return (
     <>
-      <h1>Detection rules</h1>
-      <p>{rules.length} built-in rules. Select a severity to filter.</p>
+      <h1 className="pageTitle">Detection rules</h1>
+      <p>
+        {rules.length} built-in rules. Select a rule to review what it detects.
+      </p>
       <Review items={rules} />
     </>
   );
@@ -327,7 +345,7 @@ export function Results({
   const c = report.coverage;
   return (
     <>
-      <div className="row">
+      <div className="row reportTitle">
         <h1 className="grow">{safeText(title(target))}</h1>
         <strong className={report.status === "partial" ? "warning" : ""}>
           {report.status === "partial" ? "Partial scan" : "Scan complete"}

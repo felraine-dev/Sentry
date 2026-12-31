@@ -311,7 +311,11 @@ function App() {
   const recent = (all: boolean) => (
     <>
       <div className={all ? "historyTitle row" : "sectionTitle"}>
-        {all ? <h1 className="grow">Scan history</h1> : <h2>Recent scans</h2>}
+        {all ? (
+          <h1 className="grow pageTitle">Scan history</h1>
+        ) : (
+          <h2>Recent scans</h2>
+        )}
         {!all && records.length > 0 && (
           <button className="link" onClick={() => navigate("History")}>
             View all <ArrowRight />
@@ -595,13 +599,12 @@ function App() {
             <Catalog rules={rules} />
           ) : page === "Settings" ? (
             <>
-              <h1>Settings</h1>
-              <section className="panel block">
-                <h2>Scan limits</h2>
-                <p>
-                  Applies to future scans. Large files may be skipped when a
-                  limit is reached.
-                </p>
+              <h1 className="pageTitle">Settings</h1>
+              <p>
+                Changes apply to future scans. Files over the size limit are
+                skipped.
+              </p>
+              <section className="preferences">
                 <Profiles settings={settings} change={configure} />
                 <Limits settings={settings} change={configure} />
                 {!inRange && (
@@ -619,7 +622,7 @@ function App() {
                   Reset limits
                 </button>
               </section>
-              <section className="panel block">
+              <section className="preferences">
                 <label className="row">
                   <input
                     type="checkbox"
@@ -643,7 +646,7 @@ function App() {
             </>
           ) : page === "About" ? (
             <>
-              <section className="about block panel">
+              <section className="about">
                 <h2>Sentry Desktop · v{appVersion}</h2>
                 <p>
                   Inspect a local folder or a public GitHub snapshot before you

@@ -69,6 +69,22 @@ function render(findings: Finding[], customize?: (report: Report) => void) {
     />,
   );
 }
+test("severity controls count every match before grouping the review list", () => {
+  const local = { ...finding, references: [] };
+  const html = render([
+    local,
+    { ...local, id: "F2", line_start: 3, line_end: 3 },
+    { ...finding, id: "F3", severity: "high" },
+  ]);
+  const controls = html
+    .split('aria-label="Filter by severity"')[1]
+    .split("</div>")[0];
+  expect(controls).toContain('aria-pressed="true">All <strong>3</strong>');
+  expect(controls).toContain("medium<strong>2</strong>");
+  expect(controls).toContain("high<strong>1</strong>");
+  expect(html).toContain("2 matches");
+});
+
 test("untrusted evidence stays inert and directional controls are visible", () => {
   const output = render([finding]);
   expect(output).toContain("&lt;script&gt;example&lt;/script&gt;");
