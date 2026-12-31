@@ -45,6 +45,23 @@ def test_failure_or_invalid_report_cannot_be_hidden_by_a_pass(kit, tmp_path):
         assert not kit.check_results(tmp_path, manifest, "test")
 
 
+@pytest.mark.parametrize("invalid", ["duplicate_status", "boolean_schema", "nested_json"])
+def test_ambiguous_or_malformed_results_block_readiness(kit, tmp_path, invalid, capsys):
+    manifest = dict(schema=1, version="0.2.0", zip="portable", setup="setup", signed=False)
+    write_matrix(tmp_path, manifest)
+    path = tmp_path / "result-Windows10-portable.json"
+    text = path.read_text("utf8")
+    if invalid == "duplicate_status":
+        text = '{"status":"failed",' + text[1:]
+    elif invalid == "boolean_schema":
+        text = json.dumps({**json.loads(text), "schema": True})
+    else:
+        text = "[" * 2000 + "]" * 2000
+    path.write_text(text, "utf8")
+    assert not kit.check_results(tmp_path, manifest, "test")
+    assert "Invalid or mismatched reports requiring review: 1" in capsys.readouterr().out
+
+
 def test_first_beta_accepts_complete_unsigned_reports_only(kit, tmp_path, capsys):
     manifest = dict(schema=1, version="0.2.0", zip="portable", setup="setup", signed=False)
     assert not kit.check_results(tmp_path, manifest, "test")

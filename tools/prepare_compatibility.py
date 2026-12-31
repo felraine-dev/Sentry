@@ -20,6 +20,14 @@ MATRIX = {(os_name, layout) for os_name in ("Windows10", "Windows11")
           for layout in ("portable", "installed")}
 
 
+def unique_fields(pairs):
+    # JSON's usual last-value-wins behavior could conceal a failed status.
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate Windows test report field")
+    return fields
+
+
 def check_results(kit, manifest, checksum):
     """Review matching reports as evidence. No test record authorizes publication."""
     passed, failed = set(), set()
@@ -28,10 +36,10 @@ def check_results(kit, manifest, checksum):
         try:
             if path.stat().st_size > 16384:
                 raise ValueError
-            run = json.loads(read(path))
+            run = json.loads(read(path), object_pairs_hook=unique_fields)
             key = run["target"], run["package"]
             build = run["build"]
-            if (key not in MATRIX or type(build) is not int or
+            if (key not in MATRIX or type(build) is not int or type(run["schema"]) is not int or
                     not (build == 19045 if key[0] == "Windows10" else build >= 22000) or
                     run["manifest"].lower() != checksum or run["signed"] is not manifest["signed"] or
                     any(run[k] != manifest[k] for k in ("schema", "version", "zip", "setup")) or
@@ -48,7 +56,7 @@ def check_results(kit, manifest, checksum):
                 failed.add(key)
             else:
                 passed.add(key)
-        except (OSError, KeyError, TypeError, AttributeError, ValueError):
+        except (OSError, KeyError, TypeError, AttributeError, ValueError, RecursionError):
             invalid += 1
     print(f"Development reports excluded from disposable coverage: {development}")
     print(f"Invalid or mismatched reports requiring review: {invalid}")
