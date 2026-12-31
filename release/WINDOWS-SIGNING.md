@@ -71,4 +71,4 @@ On clean Windows 10 and 11 x64 test systems, compare both package hashes with th
 Get-FileHash -Algorithm SHA256 -LiteralPath $file
 ~~~
 
-Compare each executable hash with its corresponding entry in `signed.json`. In particular, confirm that the installed uninstaller matches the captured signed copy. Repeat the [installer lifecycle checks](../README.md#windows-installer-lifecycle) with the production identity. A new signed build may still trigger [SmartScreen reputation warnings](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation). Keep Windows security protections enabled.
+Compare each executable hash with its corresponding entry in `signed.json`. In particular, confirm that the installed uninstaller matches the captured signed copy. Repeat the [installer lifecycle checks](../guides/development.md#windows-installer-lifecycle) with the production identity. A new signed build may still trigger [SmartScreen reputation warnings](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation). Keep Windows security protections enabled.

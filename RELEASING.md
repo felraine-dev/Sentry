@@ -32,7 +32,7 @@ Run `.\.venv\Scripts\python.exe -I -B tools\verify_release.py --metadata-only` b
 
 ## 1. Prepare a trusted build
 
-Use a clean Sentry checkout on Windows x64. Run the build as a standard user from the repository root, outside any untrusted folder. Start with the [Python setup](README.md#run-from-powershell), the [Windows scanner prerequisites](README.md#build-and-validate-the-windows-x64-sidecar) and the [desktop toolchain](README.md#build-from-this-trusted-checkout). Use PowerShell 7.4 or later, Node 24, 7-Zip and Rust with its standard library copyright documentation installed.
+Use a clean Sentry checkout on Windows x64. Run the build as a standard user from the repository root, outside any untrusted folder. Start with the [Python setup](guides/scanner.md#run-from-powershell), the [Windows scanner prerequisites](guides/development.md#build-and-validate-the-windows-x64-sidecar) and the [desktop toolchain](guides/development.md#build-from-this-trusted-checkout). Use PowerShell 7.4 or later, Node 24, 7-Zip and Rust with its standard library copyright documentation installed.
 
 The reviewed Windows GNU environment uses CPython 3.14.7, packaging 26.4, PyInstaller 6.22.3, Rust 1.101.0, GCC 16.2.0 and MinGW-w64 14.0.0. The full [review inventory](release/x86_64-pc-windows-gnu.json) binds the lockfiles, Python package versions and native scanner hashes. Keep the trusted toolchain and build caches separate from inspected repositories.
 
@@ -78,7 +78,7 @@ cargo test --locked --manifest-path desktop\src-tauri\Cargo.toml -- --include-ig
 
 Use an interactive standard-user Windows session. Before opening either archive the desktop test compares its checksum with the local build manifest. Before launch it compares the extracted executables, loader, supporting files and scanner runtime with their build inputs. A mismatch requires investigation. Use `-Scale` on the portable test to exercise 100,000 local files, paging and search.
 
-Add `-Phase3` to the last command when the archived, pinned Phase 3 setup file is available. The [lifecycle suite](README.md#windows-installer-lifecycle) uses a disposable identity and tests the 0.1.0 baseline against the actual current setup version. A clean-system run with the production identity remains necessary.
+Add `-Phase3` to the last command when the archived, pinned Phase 3 setup file is available. The [lifecycle suite](guides/development.md#windows-installer-lifecycle) uses a disposable identity and tests the 0.1.0 baseline against the actual current setup version. A clean-system run with the production identity remains necessary.
 
 The verifier checks the version labels, rebuilds notices from reviewed inputs, compares both SHA-256 values and verifies the complete application file list and contents in both packages. It checks the NSIS plugin DLLs against the local bundler and accounts for Tauri's bundle marker in Sentry.exe. Checksums detect changes relative to local inputs. Review the origin and integrity of those inputs separately.
 
