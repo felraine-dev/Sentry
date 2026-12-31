@@ -1,36 +1,37 @@
 # Sentry 0.2.0 for Windows x64
 
-**First beta · unsigned · private candidate**
+**Private beta · unsigned · on hold for public release**
 
-Windows cannot verify the publisher of these unsigned Sentry executables. [SmartScreen or Smart App Control](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may warn or block them. Keep your security protections enabled. Stop if Windows blocks the app or you cannot verify the source.
+[About Sentry](README.md) · [Windows guide](guides/desktop.md) · [Package verification](#install-or-update)
 
-Keep these Windows builds private while [Microsoft runtime redistribution rights and recipient terms](release/MICROSOFT-RUNTIME.md) remain unconfirmed.
+Sentry helps you inspect a project before you run it. This beta introduces adjustable scan profiles, clearer progress for GitHub downloads and reports you can save for later review.
 
-**Security hold.** These packages include SQLite 3.50.2, affected by [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html). Keep the local history database and its companion files under your control. Sentry reads repository files as data and uses its own databases. The [release checklist](RELEASING.md) tracks the update and retesting.
+> **Keep these packages private.** They include SQLite 3.50.2, affected by [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html). Keep the local history database and its companion files under your control. Sentry stores history in its own database and reads repository files as data.
+>
+> The [release checklist](RELEASING.md) tracks the SQLite update, Windows testing and [Microsoft runtime redistribution terms](release/MICROSOFT-RUNTIME.md).
 
-Inspect before you execute.
+## What's new in 0.2.0
 
-Sentry inspects local folders and public GitHub snapshots without running repository code. Review the evidence and skipped files before deciding whether to use a project. Zero findings cannot establish safety.
-
-## Changes since Phase 3
-
-- The desktop, scanner and Windows installer now identify this build as **0.2.0**. Check the desktop sidebar, Windows file properties or run `.\sentry-engine.exe --version` from a trusted installation folder.
-- Sentry's original code and documentation use the [MIT License](LICENSE), copyright (c) 2026 felraine-dev. The installer and portable ZIP include the license alongside the third-party materials.
-- Save the last completed scan as text or JSON. Reports preserve skipped entries and incomplete coverage. Exporting does not rerun the scan.
-- Choose Standard, Deep or Large repository. The largest profile allows up to 500,000 files and 1,050,000 combined entries. Download, expansion, time and analysis limits still apply independently.
-- Follow snapshot download progress, review long lines and inspect grouped findings. Startup can reclaim abandoned scan directories after an interruption.
-- The desktop scanner now loads an adjacent runtime folder. The installer and ZIP include the third-party notices and matching source archives.
+- **Choose a scan profile.** Standard covers everyday projects. Deep raises the limit to 100,000 files. Large repository supports up to 500,000 files and 1,050,000 combined entries. [Compare the limits](guides/desktop.md#scan-profiles) for time, downloads and file sizes.
+- **Follow a GitHub scan.** See how many bytes have arrived and when Sentry starts validating the snapshot. A total appears when GitHub provides one.
+- **Review related findings together.** Expand a group to see its individual lines and redacted evidence. Credential and bidirectional Unicode checks now cover long lines in smaller steps.
+- **Save a report.** Export plain text or JSON from the last completed scan, including partial results and skipped entries. Saving an export does not trigger a rescan.
+- **Recover from an interruption.** On startup, Sentry checks for abandoned scan folders it can identify as its own. Your selected repository and saved exports stay in place.
 
 ## Install or update
 
-Several older private builds shared version **0.1.0**. When moving from one of them to **0.2.0**, follow the instructions below to avoid retaining obsolete files. Obtain the expected digest from the trusted person who supplied this preview. The adjacent checksum file helps detect accidental changes. It cannot authenticate an unsigned download by itself.
+These instructions are for existing testers with a trusted copy. Windows cannot verify the publisher of the unsigned executables. [SmartScreen or Smart App Control](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may warn or block them. Keep Windows protections enabled. Stop if Windows blocks the app or you cannot verify the source.
+
+Several earlier private builds shared version **0.1.0**. The scanner now loads its runtime from a folder alongside the executable. Follow the update steps for your package below to avoid mixing versions.
+
+Before opening either package, run the command for the file you have. Compare the SHA-256 digest with an independently trusted copy of this record. Stop if the value differs. A checksum supplied alongside an unsigned file cannot authenticate its publisher.
 
 ~~~powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath .\Sentry-Setup-x64.exe
 Get-FileHash -Algorithm SHA256 -LiteralPath .\Sentry-windows-x64.zip
 ~~~
 
-Verify the file before opening it. These SHA-256 values identify the current private candidate. Compare against a trusted copy of this record. Stop if the value differs or the source is uncertain.
+These values identify the current private beta packages.
 
 | Windows x64 package | SHA-256 |
 | --- | --- |
@@ -44,6 +45,8 @@ Verify the file before opening it. These SHA-256 values identify the current pri
 
 The desktop requires Windows x64 and Microsoft Edge WebView2. The installer can contact Microsoft to install a missing runtime. The portable package assumes it is already installed. See [Microsoft’s WebView2 distribution guide](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution).
 
+Check that the desktop sidebar or Windows file properties show **0.2.0**. From the trusted installation folder, you can also run `.\sentry-engine.exe --version`. Then follow the [first scan walkthrough](guides/desktop.md#start-your-first-scan).
+
 ## Privacy and removal
 
 - Start with a local folder you are authorized to inspect. A GitHub scan sends the repository name and normal connection information to GitHub. Optional OSV checks send selected public package identifiers and exact versions. Sentry does not upload repository source for analysis.
@@ -55,4 +58,8 @@ The desktop requires Windows x64 and Microsoft Edge WebView2. The installer can 
 
 This beta passed portable and isolated installer tests on a Windows 11 x64 development machine with WebView2 installed. Clean Windows 10 and 11 testing and interactive installer checks are pending. A changing directory, unsupported files, resource limits and unfamiliar code patterns can affect results. Static inspection can miss dangerous behavior and can flag benign code.
 
-See [the user guide](README.md) for scan settings and limitations. **LICENSE.txt** contains Sentry's MIT terms. Keep it with **THIRD-PARTY-NOTICES.txt**, **Inter-LICENSE.txt** and **THIRD-PARTY-SOURCES.zip** beside Sentry.exe. The source ZIP contains the five corresponding MPL 2.0 dependencies in their original .crate format.
+Check coverage and skipped files before acting on a report. Zero findings cannot establish that a project is safe.
+
+## License and bundled components
+
+Sentry's original code and documentation use the [MIT License](LICENSE), copyright © 2026 felraine-dev. Keep `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`, `Inter-LICENSE.txt` and `THIRD-PARTY-SOURCES.zip` beside `Sentry.exe`. See [what ships with Sentry](release/README.md) for the license and source details.

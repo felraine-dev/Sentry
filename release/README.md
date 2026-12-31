@@ -1,4 +1,19 @@
-# Third-party notice sources
+# What ships with Sentry for Windows
+
+[About Sentry](../README.md) · [Release notes](../RELEASE_NOTES.md) · [Release checklist](../RELEASING.md)
+
+Sentry packages the desktop app, its local scanner and the libraries they need. The installer and portable ZIP include four files that explain the terms for those components. Keep them beside `Sentry.exe`.
+
+| File | What it covers |
+| --- | --- |
+| `LICENSE.txt` | Sentry's own [MIT license](../LICENSE) |
+| `Inter-LICENSE.txt` | The Inter typeface used in the desktop interface |
+| `THIRD-PARTY-NOTICES.txt` | Credits, licenses and notices for bundled dependencies |
+| `THIRD-PARTY-SOURCES.zip` | The corresponding source archives for five MPL 2.0 dependencies |
+
+For installation and your first scan, see the [Windows guide](../guides/desktop.md). For package testing and future releases, see the [Windows test matrix](WINDOWS-TESTING.md) and [code signing guide](WINDOWS-SIGNING.md).
+
+## Third-party notice sources
 
 These files supplement the license texts installed by the package managers. They are inputs to the Windows desktop build. They do not grant a license to Sentry itself. Retain the upstream wording and attribution when updating them. The checked-in copies normalize line endings and trailing spaces.
 
