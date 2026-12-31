@@ -24,7 +24,7 @@ The review covers the unsigned Windows GNU build. The Rust desktop uses the GNU 
 | `VCRUNTIME140_1.dll` | `a7146c08f89fe5b04541ab507cdb59ff7b44534d4ba3c668a426c6450a03434e` |
 | `WebView2Loader.dll` | `86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5` |
 
-These hashes identify the private review samples. Regenerate the manifest after any rebuild or signing step.
+The two package hashes identify the original review samples. The [updated desktop packages](../RELEASE_NOTES.md#install-or-update) have new checksums. The runtime files, loader and notices match the original samples byte for byte.
 
 ## What the terms establish
 

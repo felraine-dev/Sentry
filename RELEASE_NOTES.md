@@ -12,6 +12,7 @@ Sentry helps you inspect a project before you run it. This beta introduces adjus
 
 ## What's new in 0.2.0
 
+- **Find your way around.** The updated New scan screen brings the folder picker, scan limits and recent scans together. In the results, filter findings by severity and select one to read the evidence.
 - **Choose a scan profile.** Standard covers everyday projects. Deep raises the limit to 100,000 files. Large repository supports up to 500,000 files and 1,050,000 combined entries. [Compare the limits](guides/desktop.md#scan-profiles) for time, downloads and file sizes.
 - **Follow a GitHub scan.** See how many bytes have arrived and when Sentry starts validating the snapshot. A total appears when GitHub provides one.
 - **Review related findings together.** Expand a group to see its individual lines and redacted evidence. Credential and bidirectional Unicode checks now cover long lines in smaller steps.
@@ -31,12 +32,12 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\Sentry-Setup-x64.exe
 Get-FileHash -Algorithm SHA256 -LiteralPath .\Sentry-windows-x64.zip
 ~~~
 
-These values identify the current private beta packages.
+These values identify the private 0.2.0 build with the cat and folder on the New scan screen. Earlier builds with the same version have different checksums.
 
 | Windows x64 package | SHA-256 |
 | --- | --- |
-| `Sentry-Setup-x64.exe` | `0fdca5f2ee78d725caafd52d79769528531ed92c0286d9e909ab5a720e8e96af` |
-| `Sentry-windows-x64.zip` | `f95f5bbde93c085f06acb84e272e4e86ecc620d162dc3ecf424f05ec8f9f8a41` |
+| `Sentry-Setup-x64.exe` | `238e38a8eccf511e9efe698e3cbb40c935af0c6778b834800bf0525ab3d6ac44` |
+| `Sentry-windows-x64.zip` | `96562c2d1571edaab59cd801fd5344e4d2c318fcae6f233df1befe02b4cec9e5` |
 
 | Package | How to use it |
 | --- | --- |
