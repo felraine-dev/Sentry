@@ -9,7 +9,9 @@ from zipfile import ZipFile
 
 import pytest
 
+from sentry_inspector import advisories, osv
 from sentry_inspector.cli import main
+from sentry_inspector.filesystem import Rejected
 from sentry_inspector.scanner import Limits, scan, scan_snapshot
 from sentry_inspector.syntax import WORKER
 
@@ -83,6 +85,35 @@ def test_mixed_project_only_starts_the_trusted_parser(tmp_path, snapshot, monkey
     expected = {} if snapshot else files
     assert {p.relative_to(tmp_path).as_posix(): p.read_bytes()
             for p in tmp_path.rglob("*") if p.is_file()} == expected
+
+
+@pytest.mark.parametrize("snapshot", [False, True])
+def test_redacted_manifest_values_stay_private_through_lookup(tmp_path, snapshot, monkeypatch):
+    token = "ghp_" + "x" * 36
+    files = {
+        f"{token}/package.json": json.dumps({"dependencies": {
+            f"@group/{token}": "1.0.0", "ordinary": "1.2.3",
+        }}).encode(),
+        f"{token}/requirements.txt": f"{token}==2.0\nprivate==3.0\n".encode(),
+    }
+    requests = []
+
+    def mock_post(queries, deadline):
+        requests.append(queries)
+        return {"results": [{"vulns": [{"id": "GHSA-example"}]}]}
+
+    monkeypatch.setattr(osv, "_post", mock_post)
+    report = inspect_fixture(tmp_path, files, snapshot)
+    approved = "npm:ordinary@1.2.3"
+    assert advisories.preview(report) == ["PyPI:private@3.0", approved]
+    with pytest.raises(Rejected, match="osv_selection_not_in_preview"):
+        advisories.check_advisories(report, [approved, f"npm:@group/{token}@1.0.0"])
+    assert not requests
+    advisories.check_advisories(report, [approved])
+    assert requests == [[{"package": {"ecosystem": "npm", "name": "ordinary"}, "version": "1.2.3"}]]
+    assert report["findings"][-1]["rule_id"] == "OSV001"
+    assert report["findings"][-1]["path"] == "[credential redacted]/package.json"
+    assert "x" * 36 not in json.dumps(report)
 
 
 @pytest.mark.parametrize("format_flags", [[], ["--format", "json"],
