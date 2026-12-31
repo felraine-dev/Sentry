@@ -13,22 +13,25 @@ import {
   LockKeyhole,
   FileCheck2,
   CircleHelp,
-  ShieldCheck,
   RefreshCw,
   Trash2,
   LoaderCircle,
-  Clock3,
   X,
-  HardDrive,
 } from "lucide-react";
 import "@fontsource-variable/inter";
+import { version as appVersion } from "../package.json";
 import "./style.css";
 import mark from "../mark.svg";
 import { Hero } from "./Hero";
+import { Profiles } from "./Profiles";
 import { Results, Catalog } from "./Results";
 import {
   defaults,
+  fields,
+  limitsValid,
+  restorePreferences,
   count,
+  progressDetail,
   safeText,
   title,
   valid,
@@ -57,25 +60,12 @@ const navigation = {
   About: CircleHelp,
 };
 type Page = keyof typeof navigation;
-const fields = [
-  ["maxFiles", "File count", 30000],
-  ["fileMB", "File size (MiB)", 8],
-  ["seconds", "Time (seconds)", 300],
-  ["downloadMB", "Download (MiB)", 64],
-] as const;
 function initial(): Settings {
   try {
-    const saved = JSON.parse(localStorage.getItem("preferences") || "null");
-    if (
-      typeof saved?.history === "boolean" &&
-      fields.every(
-        ([k, , max]) =>
-          Number.isInteger(saved[k]) && saved[k] >= 1 && saved[k] <= max,
-      )
-    )
-      return saved;
-  } catch {}
-  return defaults;
+    return restorePreferences(localStorage.getItem("preferences"));
+  } catch {
+    return defaults;
+  }
 }
 function Limits({
   settings,
@@ -85,23 +75,41 @@ function Limits({
   change: (s: Settings) => void;
 }) {
   return (
-    <div className="limits">
-      {fields.map(([key, label, max]) => (
-        <label key={key}>
-          {label}
-          <input
-            type="number"
-            min={1}
-            max={max}
-            value={settings[key] || ""}
-            onChange={(e) =>
-              change({ ...settings, [key]: Number(e.target.value) })
-            }
-          />
-          <small>1–{max.toLocaleString()}</small>
-        </label>
-      ))}
-    </div>
+    <>
+      <div className="limits">
+        {fields.map(([key, label, max]) => (
+          <label key={key}>
+            {label}
+            <input
+              type="number"
+              min={1}
+              max={max}
+              value={settings[key] || ""}
+              onChange={(e) =>
+                change({ ...settings, [key]: Number(e.target.value) })
+              }
+            />
+            <small>1–{max.toLocaleString()}</small>
+          </label>
+        ))}
+      </div>
+      <label className="row exclude">
+        <input
+          type="checkbox"
+          checked={settings.excludeGenerated}
+          onChange={(e) =>
+            change({ ...settings, excludeGenerated: e.target.checked })
+          }
+        />
+        <span>
+          Exclude build and dependency folders
+          <small>
+            Skips node_modules, .venv, __pycache__, dist, build, target and
+            vendor. These folders can contain risks.
+          </small>
+        </span>
+      </label>
+    </>
   );
 }
 function Running({
@@ -116,13 +124,21 @@ function Running({
   cancel: () => void;
 }) {
   const [seconds, set] = useState(0);
+  const detail = progressDetail(progress);
   useEffect(() => {
-    const t = setInterval(() => set((n) => n + 1), 1000);
+    const start = performance.now();
+    const t = setInterval(
+      () => set(Math.floor((performance.now() - start) / 1000)),
+      1000,
+    );
     return () => clearInterval(t);
   }, []);
   return (
     <section className="panel running">
-      <LoaderCircle className="spin" size={40} />
+      <div className="scanStamp" aria-hidden="true">
+        <img src={mark} alt="" />
+        <LoaderCircle className="spin" />
+      </div>
       <h1 role="status">
         {stopping
           ? "Stopping scan…"
@@ -130,17 +146,35 @@ function Running({
               {
                 preparing: "Preparing scanner",
                 starting: "Starting scanner",
+                contacting: "Contacting GitHub",
+                waiting: "Waiting for GitHub’s snapshot",
                 downloading: "Downloading snapshot",
                 validating: "Validating archive",
+                indexing: "Checking archive entries",
                 inspecting: "Inspecting files",
                 advisories: "Checking advisories",
               } as Record<string, string>
             )[progress.stage] || "Scanning"}
       </h1>
-      <p>{safeText(title(target))}</p>
-      <p>
-        {count(progress.files, "file")} found · {seconds}s elapsed
+      <p className="scanPath">{safeText(title(target))}</p>
+      <p className="scanTime">
+        {detail && detail + " · "}
+        {seconds}s elapsed
       </p>
+      {progress.stage === "downloading" && !!progress.total && (
+        <progress
+          aria-label="Snapshot download"
+          max={progress.total}
+          value={progress.received ?? 0}
+        />
+      )}
+      {progress.stage === "inspecting" && !!progress.total && (
+        <progress
+          aria-label="Snapshot inventory"
+          max={progress.total}
+          value={progress.files}
+        />
+      )}
       <button
         className="outline stop"
         disabled={stopping || progress.stage === "preparing"}
@@ -160,6 +194,7 @@ function App() {
   const [records, setRecords] = useState<Summary[]>([]),
     [rules, setRules] = useState<Rule[]>([]);
   const [result, setResult] = useState<{
+    id: number;
     report: Report;
     target: Target;
   } | null>(null);
@@ -173,18 +208,10 @@ function App() {
     "Starting",
   );
   const local = target.mode === "scan";
-  const inRange = fields.every(
-    ([k, , max]) =>
-      Number.isInteger(settings[k]) && settings[k] >= 1 && settings[k] <= max,
-  );
+  const inRange = limitsValid(settings);
   function configure(next: Settings) {
     setSettings(next);
-    if (
-      fields.every(
-        ([k, , max]) =>
-          Number.isInteger(next[k]) && next[k] >= 1 && next[k] <= max,
-      )
-    ) {
+    if (limitsValid(next)) {
       try {
         localStorage.setItem("preferences", JSON.stringify(next));
       } catch {
@@ -250,7 +277,7 @@ function App() {
           if (active.current === id) setProgress(event);
         },
       );
-      setResult({ target: t, report });
+      setResult({ id, target: t, report });
       navigate("Scan results");
       if (settings.history) {
         if (saved) reload();
@@ -283,8 +310,12 @@ function App() {
   }
   const recent = (all: boolean) => (
     <>
-      <div className="sectionTitle">
-        <h2>{all ? "Scan history" : "Recent scans"}</h2>
+      <div className={all ? "historyTitle row" : "sectionTitle"}>
+        {all ? (
+          <h1 className="grow pageTitle">Scan history</h1>
+        ) : (
+          <h2>Recent scans</h2>
+        )}
         {!all && records.length > 0 && (
           <button className="link" onClick={() => navigate("History")}>
             View all <ArrowRight />
@@ -334,11 +365,11 @@ function App() {
               <p>
                 {settings.history
                   ? "Your next scan summary will appear here."
-                  : "Enable local history to keep recent scan summaries on this device."}
+                  : "Save up to 20 scan summaries on this device."}
               </p>
             </div>
             {!settings.history && (
-              <button className="outline" onClick={() => navigate("Settings")}>
+              <button className="link" onClick={() => navigate("Settings")}>
                 Manage history <ChevronRight />
               </button>
             )}
@@ -376,21 +407,27 @@ function App() {
       <aside>
         <div className="brand">
           <img src={mark} alt="" />
-          Sentry
+          <span>Sentry</span>
         </div>
-        <nav>
+        <nav aria-label="Sentry">
           {(Object.keys(navigation) as Page[]).map((key) => {
             if (key === "Scan results" && !result) return null;
             const Icon = navigation[key];
             return (
               <button
                 key={key}
+                aria-label={key}
                 aria-current={page === key ? "page" : undefined}
                 disabled={!!progress}
                 onClick={() => navigate(key)}
               >
                 <Icon />
                 {key}
+                {key === "Detection rules" && rules.length > 0 && (
+                  <span className="ruleCount" aria-hidden="true">
+                    {rules.length}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -400,17 +437,13 @@ function App() {
             <i data-ready={ready} />
             Engine {ready.toLowerCase()}
           </div>
-          <small>Sentry Desktop · v0.1.0</small>
+          <small>{`Sentry Desktop · v${appVersion}`}</small>
         </div>
       </aside>
       <main>
-        <div className="topbar">
-          <span>Workspace</span>
-          <ChevronRight />
-          <strong>{progress ? "Scanning" : page}</strong>
-          <div className="grow" />
-          <HardDrive /> Local engine
-        </div>
+        {!progress && (page === "New scan" || page === "About") && (
+          <Hero title={page === "New scan" ? page : "About Sentry"} />
+        )}
         <div className="content">
           {cancelled && (
             <div className="row cancelled" role="status">
@@ -442,10 +475,12 @@ function App() {
             />
           ) : page === "New scan" ? (
             <>
-              <Hero />
-              <section className="panel setup">
-                <h2>New scan</h2>
-                <div className="tabs">
+              <section className="setup" aria-label="Scan configuration">
+                <div
+                  className="tabs sourceTabs"
+                  role="group"
+                  aria-label="Repository source"
+                >
                   {(["scan", "github"] as const).map((mode) => (
                     <button
                       key={mode}
@@ -491,7 +526,7 @@ function App() {
                         }
                         placeholder={
                           local
-                            ? "Choose a repository folder…"
+                            ? "Choose a folder or paste its full path"
                             : "https://github.com/owner/repository"
                         }
                       />
@@ -506,7 +541,7 @@ function App() {
                       )}
                     </div>
                     <button
-                      className="primary"
+                      className="primary startScan"
                       disabled={!valid(target) || !inRange || ready !== "Ready"}
                     >
                       Start scan <ArrowRight />
@@ -519,21 +554,32 @@ function App() {
                         : "Use the HTTPS URL of a public GitHub repository."}
                     </p>
                   )}
-                  <div className="options">
-                    <button
-                      type="button"
-                      aria-expanded={expanded}
-                      onClick={() => expand(!expanded)}
-                    >
-                      <SlidersHorizontal />
-                      Scan limits
-                      <ChevronRight className={expanded ? "rotate-90" : ""} />
-                    </button>
-                    <span>
-                      <Clock3 />
-                      {settings.seconds}s limit
-                    </span>
+                  <div className="privacy">
+                    <LockKeyhole />
+                    {local
+                      ? "Local scans run offline. Your files stay on this device."
+                      : "GitHub receives the repository name and your IP address. Analysis runs locally."}
                   </div>
+                  <Profiles
+                    settings={settings}
+                    change={configure}
+                    local={local}
+                    controls={
+                      <div className="options">
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          onClick={() => expand(!expanded)}
+                        >
+                          <SlidersHorizontal />
+                          Scan limits
+                          <ChevronRight
+                            className={expanded ? "rotate-90" : ""}
+                          />
+                        </button>
+                      </div>
+                    }
+                  />
                   {expanded && (
                     <Limits settings={settings} change={configure} />
                   )}
@@ -544,12 +590,6 @@ function App() {
                     </p>
                   )}
                 </form>
-                <div className="privacy">
-                  <LockKeyhole />
-                  {local
-                    ? "Local analysis only. Repository code stays on your device."
-                    : "GitHub receives the repository name and your IP address. Analysis runs locally."}
-                </div>
               </section>
               {recent(false)}
             </>
@@ -559,13 +599,13 @@ function App() {
             <Catalog rules={rules} />
           ) : page === "Settings" ? (
             <>
-              <h1>Settings</h1>
-              <section className="panel block">
-                <h2>Scan limits</h2>
-                <p>
-                  Applies to future scans. Large files may be skipped when a
-                  limit is reached.
-                </p>
+              <h1 className="pageTitle">Settings</h1>
+              <p>
+                Changes apply to future scans. Files over the size limit are
+                skipped.
+              </p>
+              <section className="preferences">
+                <Profiles settings={settings} change={configure} />
                 <Limits settings={settings} change={configure} />
                 {!inRange && (
                   <p className="warning">
@@ -582,7 +622,7 @@ function App() {
                   Reset limits
                 </button>
               </section>
-              <section className="panel block">
+              <section className="preferences">
                 <label className="row">
                   <input
                     type="checkbox"
@@ -606,14 +646,12 @@ function App() {
             </>
           ) : page === "About" ? (
             <>
-              <Hero />
-              <section className="panel block">
-                <h2>
-                  <ShieldCheck /> About Sentry
-                </h2>
+              <section className="about">
+                <h2>Sentry Desktop · v{appVersion}</h2>
                 <p>
-                  Sentry is a static repository inspector. It reads files
-                  without executing repository code or installing packages.
+                  Inspect a local folder or a public GitHub snapshot before you
+                  run it. Sentry reads files without executing repository code
+                  or installing packages.
                 </p>
                 <p>
                   Findings are signals for review. Check the evidence, severity
@@ -622,8 +660,8 @@ function App() {
                 </p>
                 <p>
                   GitHub scans download a public default branch snapshot.
-                  Advisory checks are optional and send only the package
-                  coordinates you select to OSV.
+                  Optional advisory checks share the package names, ecosystems
+                  and exact versions you select with OSV.
                 </p>
               </section>
             </>
@@ -631,6 +669,11 @@ function App() {
             result && (
               <Results
                 {...result}
+                onAdjustLimits={() => {
+                  setTarget(result.target);
+                  expand(true);
+                  navigate("New scan");
+                }}
                 onLookup={(keys) => start(result.target, keys)}
                 canScan={inRange}
               />

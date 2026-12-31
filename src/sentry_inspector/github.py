@@ -61,17 +61,21 @@ class PublicHTTPS(HTTPSConnection):
         super().__init__(host, timeout=remaining(deadline), context=self.tls)
 
     def connect(self):
+        last_failure = None
         for family, socktype, proto, _, address in addresses(self.host):
             with socket.socket(family, socktype, proto) as sock:
                 sock.settimeout(remaining(self.deadline))
                 try:
                     sock.connect(address)
-                except OSError:
+                except OSError as exc:
+                    last_failure = exc
                     continue
                 sock.settimeout(remaining(self.deadline))
                 self.sock = self.tls.wrap_socket(sock, server_hostname=self.host)
                 return
-        raise OSError("connection_failed")
+        if isinstance(last_failure, TimeoutError):
+            raise last_failure
+        raise Rejected("github_connection_failed")
 
 
 @contextmanager
@@ -94,7 +98,7 @@ def request(host, path, deadline):
         connection.close()
 
 
-def copy_zip(response, stream, limit, deadline):
+def copy_zip(response, stream, limit, deadline, transfer=None):
     if response.status != 200:
         raise Rejected("github_download_failed")
     if response.getheader("Content-Encoding", "identity").lower() != "identity":
@@ -109,49 +113,88 @@ def copy_zip(response, stream, limit, deadline):
             raise Rejected("download_size_limit")
     digest = sha256()
     size = 0
+    started = monotonic()
+    last_update = None
+    reported = 0
     while True:
         remaining(deadline)
-        chunk = response.read1(min(65536, limit + 1 - size))
+        try:
+            chunk = response.read1(min(65536, limit + 1 - size))
+        except TimeoutError:
+            remaining(deadline)
+            raise Rejected("download_stalled") from None
         if not chunk:
             break
         size += len(chunk)
         if size > limit:
             raise Rejected("download_size_limit")
+        if length is not None and size > length:
+            raise Rejected("invalid_download_length")
         digest.update(chunk)
         stream.write(chunk)
+        if transfer:
+            now = monotonic()
+            if last_update is None or now - last_update >= 0.25:
+                transfer("downloading", received=size, total=length,
+                         elapsed_ms=round((now - started) * 1000))
+                last_update, reported = now, size
     remaining(deadline)
     if not size or (length is not None and size != length):
         raise Rejected("incomplete_download")
+    if transfer and reported != size:
+        transfer("downloading", received=size, total=length,
+                 elapsed_ms=round((monotonic() - started) * 1000))
     return size, digest.hexdigest()
 
 
-def download(repo, stream, limits, deadline):
+def download(repo, stream, limits, deadline, transfer=None):
     # The API generates one redirect. Never use an arbitrary Location as a request target.
     with request(API, f"/repos/{repo}/zipball/HEAD", deadline) as response:
         location = response.getheader("Location", "")
         expected = f"https://{CODELOAD}/{repo}/legacy.zip/HEAD"
         if response.status != 302 or not location.isascii() or location.lower() != expected.lower():
             raise Rejected("untrusted_github_redirect")
+    if transfer:
+        transfer("waiting")
     with request(CODELOAD, f"/{repo}/legacy.zip/HEAD", deadline) as response:
-        return copy_zip(response, stream, limits.max_download_bytes, deadline)
+        return copy_zip(response, stream, limits.max_download_bytes, deadline, transfer)
 
 
-def scan_github(url, limits=Limits(), *, progress=None):
+def scan_github(url, limits=Limits(), *, progress=None, transfer=None, download_seconds=None,
+                sink=None, exclude_generated=False):
+    """Without an explicit download budget the CLI keeps its shared deadline."""
     repo = repository(url)
+    if download_seconds is not None and (
+            type(download_seconds) is not int or not 1 <= download_seconds <= 2**31 - 1):
+        raise ValueError("Invalid download time limit")
     start = monotonic()
     try:
         with tempfile.TemporaryDirectory(prefix="sentry-") as private:
             with tempfile.TemporaryFile(mode="w+b", dir=private) as stream:
-                if progress:
+                if transfer:
+                    transfer("contacting")
+                elif progress:
                     progress("downloading", 0)
-                size, digest = download(repo, stream, limits, start + limits.max_seconds)
+                deadline = start + (download_seconds or limits.max_seconds)
+                size, digest = download(repo, stream, limits, deadline, transfer)
+                remaining(deadline)
+                downloaded = monotonic()
                 if progress:
                     progress("validating", 0)
-                result = scan_snapshot(stream, limits, start=start, progress=progress)
+                result = scan_snapshot(stream, limits, start=downloaded if download_seconds else start,
+                                       progress=progress, sink=sink, exclude_generated=exclude_generated)
     except TimeoutError:
         raise Rejected("download_timeout") from None
+    except socket.gaierror:
+        raise Rejected("github_dns_failed") from None
+    except ssl.SSLError:
+        raise Rejected("github_tls_failed") from None
     except (OSError, HTTPException):
         raise Rejected("github_network_or_storage_error") from None
-    result["source"] = dict(kind="github", repository=repo, ref="HEAD",
+    duration = round((downloaded - start) * 1000, 2)
+    if download_seconds:
+        result["limits"]["max_download_seconds"] = download_seconds
+        result["coverage"]["duration_ms"] = round(result["coverage"]["duration_ms"] + duration, 2)
+    result["source"] = dict(kind="github", repository=repo, ref="HEAD", download_ms=duration,
                             download_bytes=size, archive_sha256=digest)
     return result

@@ -1,4 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { reportPage } from "./bridge";
+import { ExportReport } from "./ExportReport";
+import { Coverage } from "./Coverage";
 import {
   Search,
   ShieldAlert,
@@ -18,6 +21,10 @@ import {
   severity,
   safeText,
   readable,
+  reviewRows,
+  pathHint,
+  dependencySummary,
+  profileNames,
   bytes,
   count,
 } from "./model";
@@ -27,25 +34,28 @@ function Review({ items }: { items: Rule[] }) {
     [level, filter] = useState(""),
     [limit, more] = useState(50);
   const [selected, select] = useState<Rule>();
-  const list = filtered(items, q, level),
-    chosen = selected && list.includes(selected) ? selected : list[0];
-  const f =
-    chosen && "evidence" in chosen && "path" in chosen
-      ? (chosen as Report["findings"][number])
-      : null;
+  const list = reviewRows(filtered(items, q, level));
+  const current = list.find((row) => row.item === selected) ?? list[0];
+  const chosen = current?.item;
+  const f = current?.matches[0];
+  function selectLevel(value: string) {
+    filter(value === level ? "" : value);
+    more(50);
+  }
   return (
     <>
-      <div className="levels">
+      <div className="levels" role="group" aria-label="Filter by severity">
+        <button aria-pressed={!level} onClick={() => selectLevel("")}>
+          All <strong>{items.length}</strong>
+        </button>
         {severity.map((s) => (
           <button
             key={s}
             aria-pressed={level === s}
-            onClick={() => {
-              filter(level === s ? "" : s);
-              more(50);
-            }}
+            onClick={() => selectLevel(s)}
           >
-            <span className={"badge " + s}>{s}</span>
+            <span className={"signal " + s} aria-hidden="true" />
+            {s}
             <strong>{items.filter((x) => x.severity === s).length}</strong>
           </button>
         ))}
@@ -69,17 +79,23 @@ function Review({ items }: { items: Rule[] }) {
             : "No findings recorded. Check scan coverage for skipped files and limitations."}
         </div>
       ) : (
-        <div className="split">
-          <div className="panel list">
-            {list.slice(0, limit).map((r, i) => (
+        <div className="split panel">
+          <div
+            className="list"
+            role="group"
+            aria-label="Matching rules and findings"
+          >
+            {list.slice(0, limit).map(({ item: r, matches }, i) => (
               <button
                 key={i}
                 aria-pressed={r === chosen}
                 onClick={() => select(r)}
               >
-                <div>
-                  <span className={"badge " + r.severity}>{r.severity}</span>{" "}
-                  {r.rule_id}
+                <div className="ruleMeta">
+                  <span className={"badge " + r.severity}>{r.severity}</span>
+                  <code>{r.rule_id}</code>
+                  {matches.length > 1 &&
+                    " · " + matches.length.toLocaleString() + " matches"}
                 </div>
                 <strong>{r.title}</strong>
                 {"path" in r && <small>{safeText(String(r.path))}</small>}
@@ -89,11 +105,18 @@ function Review({ items }: { items: Rule[] }) {
               <button onClick={() => more(limit + 50)}>Show more</button>
             )}
           </div>
-          <article className="panel block detail" key={f?.id || chosen.rule_id}>
-            <span className={"badge " + chosen.severity}>
-              {chosen.severity}
-            </span>{" "}
-            {chosen.rule_id} · {chosen.confidence} confidence
+          <article
+            className="detail"
+            key={f?.id || chosen.rule_id}
+            aria-label={chosen.title}
+          >
+            <div className="ruleMeta">
+              <span className={"badge " + chosen.severity}>
+                {chosen.severity}
+              </span>
+              <code>{chosen.rule_id}</code>
+              <span>{chosen.confidence} confidence</span>
+            </div>
             <h2>{chosen.title}</h2>
             <p>{chosen.explanation}</p>
             {f && (
@@ -101,11 +124,19 @@ function Review({ items }: { items: Rule[] }) {
                 <h3>
                   <FileText /> Evidence
                 </h3>
-                <code>
-                  {safeText(f.path)}
-                  {f.line_start ? ":" + f.line_start : ""}
-                </code>
-                <pre>{safeText(f.evidence)}</pre>
+                {pathHint(f.path) && <p>{pathHint(f.path)}</p>}
+                {current.matches.map((match) => (
+                  <div className="evidence" key={match.id}>
+                    <code>
+                      {safeText(match.id)} · {safeText(match.path)}
+                      {match.line_start ? ":" + match.line_start : ""}
+                      {match.line_end && match.line_end !== match.line_start
+                        ? "–" + match.line_end
+                        : ""}
+                    </code>
+                    <pre>{safeText(match.evidence)}</pre>
+                  </div>
+                ))}
               </>
             )}
             <h3>Potential impact</h3>
@@ -126,33 +157,79 @@ function Review({ items }: { items: Rule[] }) {
 export function Catalog({ rules }: { rules: Rule[] }) {
   return (
     <>
-      <h1>Detection rules</h1>
-      <p>{rules.length} built-in rules. Select a severity to filter.</p>
+      <h1 className="pageTitle">Detection rules</h1>
+      <p>
+        {rules.length} built-in rules. Select a rule to review what it detects.
+      </p>
       <Review items={rules} />
     </>
   );
 }
 export function Rows({
-  rows,
+  rows = [],
   headers,
+  page,
 }: {
-  rows: string[][];
+  rows?: string[][];
   headers: string[];
+  page?: { id: number; kind: "F" | "S"; total: number };
 }) {
   const [q, query] = useState(""),
     [n, more] = useState(100);
+  const [loaded, setLoaded] = useState<string[][] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const start = n - 100;
+  const id = page?.id,
+    kind = page?.kind;
   const needle = q.trim().toLowerCase();
-  const filtered = needle
-    ? rows.filter((row) =>
-        row.some((cell) => safeText(cell).toLowerCase().includes(needle)),
-      )
-    : rows;
+  useEffect(() => {
+    if (id === undefined || !kind) return;
+    let cancelled = false;
+    setLoaded(null);
+    setFailed(false);
+    const delay = setTimeout(
+      () => {
+        reportPage(id, kind, start, needle)
+          .then((items) => {
+            if (!cancelled)
+              setLoaded(
+                items.map((row) =>
+                  "reason" in row
+                    ? [row.path, readable(row.reason)]
+                    : [
+                        row.path,
+                        row.language || "—",
+                        bytes(row.size_bytes),
+                        row.roles.join(", "),
+                      ],
+                ),
+              );
+          })
+          .catch(() => {
+            if (!cancelled) setFailed(true);
+          });
+      },
+      needle ? 220 : 0,
+    );
+    return () => {
+      cancelled = true;
+      clearTimeout(delay);
+    };
+  }, [id, kind, start, needle]);
+  const filtered = page
+    ? (loaded ?? [])
+    : needle
+      ? rows.filter((row) =>
+          row.some((cell) => safeText(cell).toLowerCase().includes(needle)),
+        )
+      : rows;
   return (
     <>
       <div className="entry">
         <Search />
         <input
           aria-label="Search rows"
+          maxLength={256}
           value={q}
           placeholder="Filter results"
           onChange={(e) => {
@@ -162,10 +239,45 @@ export function Rows({
         />
       </div>
       <div className="panel tableWrap">
-        <p role="status">
-          {Math.min(n, filtered.length).toLocaleString()} of{" "}
-          {filtered.length.toLocaleString()} matching rows
-        </p>
+        {page ? (
+          <div className="row pageControls">
+            <p className="grow" role="status">
+              {failed
+                ? "Could not load this page."
+                : !loaded
+                  ? "Loading rows…"
+                  : filtered.length
+                    ? (start + 1).toLocaleString() +
+                      "–" +
+                      (
+                        start + Math.min(100, filtered.length)
+                      ).toLocaleString() +
+                      (needle
+                        ? " matching rows"
+                        : " of " + page.total.toLocaleString())
+                    : "No matching rows"}
+            </p>
+            <button
+              className="outline"
+              disabled={!start}
+              onClick={() => more(n - 100)}
+            >
+              Previous
+            </button>
+            <button
+              className="outline"
+              disabled={filtered.length <= 100}
+              onClick={() => more(n + 100)}
+            >
+              Next
+            </button>
+          </div>
+        ) : (
+          <p role="status">
+            {Math.min(n, filtered.length).toLocaleString()} of{" "}
+            {filtered.length.toLocaleString()} matching rows
+          </p>
+        )}
         <table>
           <thead>
             <tr>
@@ -177,7 +289,7 @@ export function Rows({
             </tr>
           </thead>
           <tbody>
-            {filtered.slice(0, n).map((row, i) => (
+            {filtered.slice(0, page ? 100 : n).map((row, i) => (
               <tr key={i}>
                 {row.map((col, j) => (
                   <td key={j}>{safeText(col)}</td>
@@ -186,10 +298,10 @@ export function Rows({
             ))}
           </tbody>
         </table>
-        {!filtered.length && (
+        {!page && !filtered.length && (
           <div className="empty">No entries to display.</div>
         )}
-        {n < filtered.length && (
+        {!page && n < filtered.length && (
           <button className="outline" onClick={() => more(n + 100)}>
             Show more
           </button>
@@ -206,14 +318,18 @@ const sections = {
 };
 type Section = keyof typeof sections;
 export function Results({
+  id,
   target,
   report,
   onLookup,
+  onAdjustLimits,
   canScan,
 }: {
+  id: number;
   target: Target;
   report: Report;
   onLookup: (keys: string[]) => void;
+  onAdjustLimits?: () => void;
   canScan: boolean;
 }) {
   const [tab, set] = useState<Section>("Findings"),
@@ -229,13 +345,15 @@ export function Results({
   const c = report.coverage;
   return (
     <>
-      <div className="row">
+      <div className="row reportTitle">
         <h1 className="grow">{safeText(title(target))}</h1>
         <strong className={report.status === "partial" ? "warning" : ""}>
           {report.status === "partial" ? "Partial scan" : "Scan complete"}
         </strong>
+        <ExportReport key={id} id={id} report={report} />
       </div>
       <p>
+        {report.profile && profileNames[report.profile] + " · "}
         {count(c.files_found, "file")} · {count(c.directories_found, "folder")}{" "}
         · {c.text_files_analyzed} analyzed as text · {bytes(c.bytes_read)} read
         · {c.duration_ms} ms
@@ -244,15 +362,18 @@ export function Results({
         <ShieldAlert />
         {report.warning}
       </div>
-      {c.stopped_reason && (
-        <div className="notice">
-          Traversal stopped early · {readable(c.stopped_reason)}
-        </div>
-      )}
+      <Coverage report={report} onAdjust={onAdjustLimits} />
       {report.source && (
         <details className="snapshot">
           <summary>GitHub snapshot details</summary>
           <p>Default branch · {safeText(report.source.repository)}</p>
+          {report.source.download_bytes != null && (
+            <p>
+              {bytes(report.source.download_bytes)} downloaded
+              {report.source.download_ms != null &&
+                " in " + (report.source.download_ms / 1000).toFixed(2) + "s"}
+            </p>
+          )}
           <code>SHA-256 {safeText(report.source.archive_sha256)}</code>
         </details>
       )}
@@ -283,6 +404,16 @@ export function Results({
         <Review items={report.findings} />
       ) : tab === "Dependencies" ? (
         <>
+          {report.dependencies.length > 0 && (
+            <p>{dependencySummary(report.dependencies)}</p>
+          )}
+          {!!report.osv_preview?.length && (
+            <p>
+              {count(report.osv_preview.length, "distinct exact version")}{" "}
+              eligible for optional OSV checks. No lookup has been sent for this
+              scan.
+            </p>
+          )}
           {!!report.osv_preview?.length && (
             <details className="panel block">
               <summary>
@@ -337,6 +468,9 @@ export function Results({
               {keys.length > 0 && (
                 <>
                   <p>Selected for transmission to OSV</p>
+                  <button className="link" onClick={() => pick([])}>
+                    Clear selection
+                  </button>
                   <ul className="selected-packages">
                     {keys.map((key) => (
                       <li key={key}>
@@ -386,18 +520,13 @@ export function Results({
         <Rows
           key={tab}
           headers={["Path", "Language", "Size", "Roles"]}
-          rows={report.inventory.files.map((f) => [
-            f.path,
-            f.language || "—",
-            bytes(f.size_bytes),
-            f.roles.join(", "),
-          ])}
+          page={{ id, kind: "F", total: c.files_found }}
         />
       ) : (
         <Rows
           key={tab}
           headers={["Path", "Reason"]}
-          rows={report.skipped.map((s) => [s.path, readable(s.reason)])}
+          page={{ id, kind: "S", total: c.skipped_entries }}
         />
       )}
     </>

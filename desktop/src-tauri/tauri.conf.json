@@ -1,7 +1,7 @@
 {
   "productName": "Sentry",
   "mainBinaryName": "Sentry",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "dev.sentry.inspector",
   "build": { "frontendDist": "../dist", "beforeBuildCommand": "npm run build" },
   "app": {
@@ -11,14 +11,24 @@
     }
   },
   "bundle": {
+    "copyright": "Copyright (c) 2026 felraine-dev",
+    "license": "MIT",
     "active": true,
+    "useLocalToolsDir": true,
     "targets": ["nsis"],
     "externalBin": ["binaries/sentry-engine"],
-    "resources": { "../node_modules/@fontsource-variable/inter/LICENSE": "Inter-LICENSE.txt" },
+    "resources": {
+      "../../LICENSE": "LICENSE.txt",
+      "../node_modules/@fontsource-variable/inter/LICENSE": "Inter-LICENSE.txt",
+      "../../build/release/THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt",
+      "../../build/release/THIRD-PARTY-SOURCES.zip": "THIRD-PARTY-SOURCES.zip",
+      "../../dist/sentry-engine/sentry-runtime/": "sentry-runtime/"
+    },
     "icon": ["icons/icon.ico"],
     "windows": {
       "nsis": {
         "installMode": "currentUser",
+        "compression": "zlib",
         "installerIcon": "icons/icon.ico"
       }
     }

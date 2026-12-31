@@ -5,10 +5,12 @@ import re
 
 from .dependencies import npm_dependencies
 from .agent_rules import instructions
-from . import agent_config
-from .python_dependencies import pyproject, requirements
 
 MAX_LINE = 16384
+# SEC001 needs at most a four-character token prefix, 255 token characters
+# and one following character to decide a word boundary. Assignments need
+# only their first 12 value characters to qualify. Evidence is always fixed.
+MATCH_LOOKAHEAD = 4 + 255 + 1
 STRUCTURAL = {"Python", "JavaScript", "TypeScript", "PowerShell", "Bash"}
 
 
@@ -198,15 +200,42 @@ def redact_path(path):
     return SECRET.sub("[credential redacted]", path)
 
 
-def inspect_line(item, line, number, emit):
+def credential_evidence(match):
+    # Only emit fixed labels. Neither key spelling nor matched values leave the scanner.
+    prefix = match[0][:6].lower()
+    for key, label in (("pass", "Password field"), ("api", "API key field"),
+                       ("secret", "Secret field"), ("access", "Access token field"),
+                       ("akia", "AWS access key ID pattern"), ("gh", "GitHub token pattern")):
+        if prefix.startswith(key):
+            return label + " [credential redacted]"
+    return "[credential redacted]"
+
+
+def search_long_line(pattern, line, check_time):
+    """Find the first hit without treating an internal window edge as end of line."""
+    for start in range(0, len(line), MAX_LINE):
+        check_time()
+        stop = start + MAX_LINE
+        # pos preserves the preceding character for \b. Only accept starts in
+        # this window, where the lookahead covers the entire decision.
+        match = pattern.search(line, start, stop + MATCH_LOOKAHEAD)
+        if match and match.start() < stop:
+            return match
+    return None
+
+
+def inspect_line(item, line, number, emit, check_time):
+    long_line = len(line) > MAX_LINE
     for rule, pattern in MATCHERS:
         if rule.scope == "agent" and "agent" not in item["roles"]:
             continue
-        match = pattern.search(line)
+        match = search_long_line(pattern, line, check_time) if long_line else pattern.search(line)
         if match:
             evidence = rule.evidence
             if rule.rule_id == "TXT001":
                 evidence = f"[U+{ord(match[0]):04X}]"
+            elif rule.rule_id == "SEC001":
+                evidence = credential_evidence(match)
             emit(rule, number, evidence)
 
 
@@ -228,6 +257,8 @@ def inspect_syntax(language, text, emit, worker, hook=None):
     for identifier, start, end in hits:
         rule = BY_ID[identifier]
         evidence = rule.evidence
+        if identifier == "RUN002" and language in {"JavaScript", "TypeScript", "TSX"}:
+            evidence = "eval([argument redacted])"
         if hook:
             # Line numbers in a decoded JSON string are not manifest locations.
             start = end = None
@@ -238,14 +269,18 @@ def inspect_syntax(language, text, emit, worker, hook=None):
 
 def inspect_text(item, text, emit, check_time, record, worker):
     incomplete = None
+    agent_text = item.get("agent_kind") == "instructions"
+    inspect_instructions = agent_text or (
+        item["extension"] in {".md", ".mdx", ".markdown"} and "<!--" in text
+    )
     for index, line in enumerate(text.split("\n"), 1):
         if index % 128 == 0:
             check_time()
-        if len(line) > MAX_LINE:
+        # The separate instruction analyzer still caps its per-line context.
+        if inspect_instructions and len(line) > MAX_LINE:
             incomplete = "line_limit"
-        inspect_line(item, line[:MAX_LINE], index, emit)
-    agent_text = item.get("agent_kind") == "instructions"
-    if agent_text or (item["extension"] in {".md", ".mdx", ".markdown"} and "<!--" in text):
+        inspect_line(item, line, index, emit, check_time)
+    if inspect_instructions:
         for identifier, start, end in instructions(text, check_time, MAX_LINE, hidden_only=not agent_text):
             rule = BY_ID[identifier]
             prefix = "" if agent_text else "[Markdown comment] "
@@ -256,11 +291,14 @@ def inspect_text(item, text, emit, check_time, record, worker):
         return inspect_syntax(language, text, emit, worker) or incomplete
     filename = item["path"].split("/")[-1].lower()
     if filename == "requirements.txt":
+        from .python_dependencies import requirements
         return requirements(text, record, check_time) or incomplete
     if filename == "pyproject.toml":
+        from .python_dependencies import pyproject
         return pyproject(text, record, check_time) or incomplete
     kind = item.get("agent_kind")
     if kind in {"mcp", "claude-settings", "codex-settings"}:
+        from . import agent_config
         if len(text) > agent_config.LIMIT:
             return "agent_config_limit"
 

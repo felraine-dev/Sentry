@@ -1,202 +1,61 @@
-# Sentry
+<p align="center">
+  <img src="desktop/mark.svg" width="88" height="88" alt="Sentry shield">
+</p>
 
-**Inspect before you execute.**
+<h1 align="center">Sentry</h1>
 
-Sentry is a local-first repository inspector for developers deciding what to review before an install. Inspect a local directory offline or explicitly request a public GitHub snapshot. Analysis runs on your machine without executing repository code. A report with zero findings does not establish safety.
+<p align="center"><strong>Inspect before you execute.</strong></p>
 
-## Run from PowerShell
+<p align="center">
+  <a href="guides/desktop.md">Windows guide</a> ·
+  <a href="guides/scanner.md">Command line</a> ·
+  <a href="RELEASE_NOTES.md">Release notes</a> ·
+  <a href="guides/development.md">Build and test</a>
+</p>
 
-Use the trusted project directory, outside the target. Choose a stationary, local, ordinary directory that you are authorized to inspect. Never activate a target's virtual environment. Do not point the CLI at a network share, a live adversarial tree or an archive. The isolated launcher requires Python 3.13 or later. This installation already contains a test environment.
+Sentry is a Windows desktop app for developers who want to know what an unfamiliar repository might do before they run it. Point it at a local folder or paste a public GitHub URL. Sentry reads the files on your machine, highlights code and configuration worth reviewing, and explains what to check next.
 
-~~~powershell
-Set-Location -LiteralPath 'F:\Coding Projects\Sentry'
-.\.venv\Scripts\python.exe -I sentry.py rules list
-.\.venv\Scripts\python.exe -I sentry.py scan .\src
-.\.venv\Scripts\python.exe -I sentry.py scan .\src --format json
-.\.venv\Scripts\python.exe -I sentry.py scan --help
-~~~
+It never runs the project's code, installs its dependencies or follows instructions it finds in the repository. You can inspect a local folder offline, without an account, API key or AI service.
 
-Replace .\src with a quoted absolute directory path to inspect a different local snapshot. Use only plain paths, never paste commands from a target README. To save JSON to a private location outside the target, pipe it to Set-Content -Encoding utf8 with a trusted, new output filename. Reports contain filenames and can be sensitive.
+> **Private beta · 0.2.0 · Windows x64**
+>
+> The current packages are unsigned and on a [security and distribution hold](RELEASING.md). There is no public download.
 
-On a fresh trusted clone, use a trusted Python installation and create the environment once.
+## What Sentry looks for
 
-~~~powershell
-py -3.14 -I -m venv .venv
-.\.venv\Scripts\python.exe -I -m pip install --only-binary=:all: "packaging>=26,<27" "pytest>=8.4,<10" tree-sitter==0.27.0 tree-sitter-python==0.25.0 tree-sitter-javascript==0.25.0 tree-sitter-typescript==0.23.2 tree-sitter-bash==0.25.1 tree-sitter-powershell==0.26.4
-~~~
+| Area | Examples | What to ask |
+| --- | --- | --- |
+| Installation | npm lifecycle hooks, downloads piped into interpreters | What runs automatically when I install this? |
+| Source code | Dynamic evaluation, encoded commands, destructive file operations | Where does the input come from, and what can the code change? |
+| Credentials and hidden text | Token patterns, invisible characters that change display order | Could this expose a secret or hide what the code says? |
+| Dependencies | npm and Python manifests, lockfile versions, optional OSV matches | Which versions are known, and which still need checking? |
+| AI coding tools | Agent instructions, automatic hooks and MCP server commands | What might my editor or agent be asked to run or share? |
 
-## Inspect a public GitHub repository
+Sentry uses language-aware checks for Python, JavaScript, TypeScript, Bash and PowerShell. It also inspects selected JSON, TOML and Markdown files. See the [scanner reference](guides/scanner.md#language-aware-inspection) for coverage and limits.
 
-Use the dedicated github command with a public HTTPS repository URL. The ordinary scan command only accepts local paths.
+## Your first scan
 
-~~~powershell
-.\.venv\Scripts\python.exe -I sentry.py github https://github.com/octocat/Hello-World
-.\.venv\Scripts\python.exe -I sentry.py github https://github.com/octocat/Hello-World --format json
-.\.venv\Scripts\python.exe -I sentry.py github --help
-~~~
+1. Open **New scan**. Choose **Local folder** to browse your PC or **GitHub URL** to inspect a public repository without cloning it first.
+2. Start with **Standard** and select **Start scan**. [Deep and Large repository](guides/desktop.md#scan-profiles) raise the limits for bigger projects.
+3. Check the coverage and **Skipped** entries. Open **Findings** to review the evidence, potential impact and recommended action.
+4. Use **Export report** to save a text summary or the full JSON report. Review filenames and package names before sharing either file.
 
-Only the default branch is supported. No authentication, private repositories, branch links, arbitrary download URLs, cookies, Git, hooks, checkouts or submodule initialization. The request discloses the owner, repository name and normal connection metadata to GitHub. Sentry contacts api.github.com directly and accepts only the expected same-repository HTTPS redirect to codeload.github.com. DNS answers must be public. Direct connections may fail behind mandatory proxies. Rate limits and unavailable repositories return exit 2. OSV remains a separate opt-in.
+## How to read a finding
 
-Sentry reads the [GitHub ZIP snapshot](https://docs.github.com/en/rest/repos/contents#download-a-repository-archive-zip) through a temporary file in a fresh temporary directory. It validates the index before invoking analysis. Member paths are virtual and never written to disk. Temporary storage is released on return, error or handled interruption. Abrupt termination or power loss may prevent cleanup.
+Imagine a project declares a `postinstall` script in `package.json`. Sentry flags it as **NPM001 · Install lifecycle command** with **low severity** and **high confidence**.
 
-| Limit | Default |
-|---|---:|
-| --max-download-bytes | 33,554,432 (32 MiB) |
-| --max-extracted-bytes | 67,108,864 (64 MiB across entries) |
-| --max-zip-ratio | 200 per member |
-| --max-file-bytes | 1,048,576 (1 MiB) |
-| --max-seconds | 30 shared by fetch, validation and analysis |
+The hook is clearly present. Its purpose still needs review. It might build a local asset or start another program. Read the script and the files it references before deciding whether to install the project.
 
-The ZIP must use standard stored or DEFLATE entries and one wrapper directory. ZIP64, encryption, unsafe paths, aliases, links, special files and entries exceeding the archive limits reject the snapshot. The central directory has an 8 MiB cap and nesting has a hard ceiling of 128. The regular file, entry, depth and analysis byte budgets also apply. Nested archives stay opaque. This conservative policy can reject legitimate large or symlink-heavy projects. The deadline is cooperative, and a blocked system call can run over it.
+The same distinction applies to a quiet report. **Zero findings cannot establish that a repository is safe.** Static checks can miss behavior that only appears at runtime, and skipped files can contain code you still need to read.
 
-The JSON source object contains the repository, HEAD reference, download byte count and archive SHA-256. HEAD can move. The digest identifies the downloaded bytes and is not a signature or a Git commit ID. If parsing JSON in PowerShell 7, use ConvertFrom-Json -AsHashtable to preserve the empty extension key for extensionless files.
+## What leaves your machine
 
-## Read a report
+- **Local scans** work offline. History is off by default. If enabled, it keeps the last 20 scan summaries on your PC.
+- **GitHub scans** send the repository name and connection information to GitHub. Sentry downloads a temporary snapshot of the default branch and analyzes it locally.
+- **Optional advisory checks** send only the package ecosystems, names and exact versions you select to OSV. The service can also see your IP address. Sentry keeps source files and reports on your machine.
 
-- Exit 0 indicates completed traversal. Exit 1 indicates partial coverage. Exit 2 indicates invalid input or a fatal root error. Findings do not set the exit code. Invalid CLI syntax goes to argparse's stderr.
-- Read coverage and skipped entries first. Counts include observed regular files even if their content was skipped. Directory counts exclude the root. A skipped directory represents an uncounted subtree. Early stops omit unknown entries. Text coverage requires completion of the applicable checks. A partial file can still generate findings.
-- JSON includes file paths, roles, extensions, language hints, sizes, findings, limits, skips and coverage. Language hints use suffixes. Each finding includes severity, confidence, redacted evidence, an explanation, possible impact and a review action. A null line identifies file-level or parsed manifest evidence.
-- Partial coverage is expected in many repositories. Sentry skips .git directories, links, archives, binary files, invalid UTF-8 and oversized files. No .gitignore exclusions. JSON with duplicate keys is considered invalid. Lines over 16,384 characters get prefix-only matching and a skip record. Relative paths over 1,024 characters are skipped.
-- Defaults are 20,000 regular files, 30,000 directory entries, 1 MiB per file, 64 MiB total, 32 directory levels below the root, 30 seconds and 2,000 findings. Use scan --help for overrides. Raising limits increases memory and time exposure. The deadline is cooperative.
+## About the project
 
-## Agent instructions and settings
+Sentry combines a Python scanner and Tree-sitter parsers with a Tauri desktop app built in Rust, React and TypeScript. The scanner can also run [independently from PowerShell](guides/scanner.md#run-from-powershell).
 
-Sentry recognizes AGENTS.md and its override, Claude instructions and settings, Cursor rules, Copilot instructions and prompts, SKILL.md, Gemini guidance, Codex project settings and common MCP JSON files. The inventory field agent_kind distinguishes instructions, claude-settings, codex-settings and mcp. Detection is deterministic and offline. No target-supplied instruction, environment reference, command, host or link is followed.
-
-| Rules | Review focus |
-|---|---|
-| AI001–AI005 | Requests to transfer secrets, override safeguards, send project data externally, delete important data or expose credentials |
-| AI006–AI008 | Permissive settings, configured command hooks and non-loopback HTTP hooks |
-| MCP001–MCP002 | Package runners, inline interpreters and other local server commands |
-| MCP003–MCP004 | Non-loopback endpoints and possible literal credentials in environment or header fields |
-
-Instruction checks use short English action-and-target patterns, simple negation, a one-line lookahead and limited Unicode folding. They also examine HTML comments in Markdown and selected Claude prompt hooks. Read each result in context. Examples and cautions can still trigger a match, and indirect, encoded or multilingual requests can be missed.
-
-Structured checks inspect selected fields in strict JSON or TOML up to 131,072 characters. They report a signal once per rule per file without disclosing server names, commands, URLs or field values. File-level findings have no guessed line numbers. The checks do not establish that a client trusts the configuration or would launch a server. Explicit loopback IPs and localhost are treated as local without DNS. Client-specific extensions such as JSON with comments are outside the supported grammar.
-
-## Local filesystem boundaries
-
-The scanner opens the root one component at a time and keeps a directory handle throughout traversal. Windows uses handle-based enumeration and relative opens with reparse protection. POSIX uses directory descriptors and no-follow opens. The Windows backend is tested on local NTFS. Other filesystems may return partial coverage or fail to open.
-
-Reparse points, symbolic links, hard-linked files, repeated directories, device changes and detected offline placeholders are skipped. File identity, size, modification time and link count are checked around reads. Reads are charged to the byte budget even if discarded due to a detected change. If the tree changes, review skipped paths and repeat the scan on a stationary copy.
-
-This is not an atomic snapshot. Same-volume mounts, concurrent changes that preserve file metadata, filesystem drivers and blocking OS calls remain limitations. Avoid network folders, cloud placeholders, live adversarial trees and scanning from inside the target. Local archive files are skipped.
-
-## Language-aware inspection
-
-The CLI uses pinned Tree-sitter grammars for Python, JavaScript/JSX, TypeScript/TSX, Bash and PowerShell. Re-run the trusted installation command above when upgrading an older environment. Common extensionless scripts are recognized by their first interpreter line. Sentry never invokes that interpreter. Decoded npm lifecycle commands are inspected as Bash fragments, which may differ from the actual shell on Windows.
-
-| Signal | Review focus |
-|---|---|
-| RUN001–RUN003 | Adjacent download and interpreter pipeline stages, evaluation calls, hidden PowerShell processes |
-| RUN004 | Nonconstant shell commands in Python or Node.js |
-| RUN005–RUN006 | Evaluation of directly nested decoded data or network responses |
-| JS001, PY001, PS001 | JavaScript Function construction, Python pickle loading, explicit PowerShell execution policy bypass |
-| ENC001–ENC002 | Encoded PowerShell command arguments and long encoded literals supplied to selected decoders |
-| FS001–FS002 | Recursive removal targeting literal filesystem roots |
-
-Syntax findings use source sentry.tree-sitter and one-based inclusive line ranges. Hook evidence names the script instead of guessing a manifest line. Comments and quoted examples alone do not trigger call rules. Credential and Unicode checks still inspect raw text. The analyzer recognizes selected aliases and direct call shapes. It does not prove reachability, resolve every shadowed name, trace variables across files or execute dynamic content. Review matches in context.
-
-The scanner starts one trusted Python parser worker on demand per scan. Only the grammar choice and source text travel to the worker over local pipes. It has the same OS permissions as the scanner. A separate process helps contain parser crashes but provides no OS security sandbox. Syntax input is limited to 256 KiB, 60,000 tree nodes and 2,048 matches per request. An exchange has up to three seconds within the remaining scan deadline. After three worker failures further requests are skipped. Parser errors and limits produce partial coverage, and available text findings are retained.
-
-## Test and measure
-
-~~~powershell
-.\.venv\Scripts\python.exe -I -m pytest -q -rs
-.\.venv\Scripts\python.exe -I tests\measure.py
-~~~
-
-Only run these development commands from a trusted Sentry checkout. Tests generate disposable fixtures, including hard links and junctions. No target project is imported. The OSV tests use synthetic responses and do not contact the service.
-
-The 16-file smoke measurement uses hand-labelled synthetic examples in uncalled functions alongside negative controls. It checks file-level matches and includes worker startup in elapsed time. Python allocation tracking excludes the worker and native grammar memory. Do not infer real-world detection rates from these fixtures.
-
-## Dependency inventory
-
-The JSON dependencies array lists npm declarations and package-lock v2/v3 entries separately. Only plain numeric major.minor.patch npm versions are recognized as exact. The default --max-dependencies limit is 10,000 entries.
-
-Python requirements.txt entries use PyPA packaging. Sentry normalizes names and records single public == pins. Ranges, wildcards, local versions and named direct URLs remain unresolved. Markers are flagged as conditional and never evaluated. Options, includes, unsupported lines and declarations over 2,048 characters cause partial coverage. No package manager, included path or URL is invoked. Raw specifications are omitted. Exact versions start unchecked.
-
-For pyproject.toml, Sentry inventories static project dependencies, optional extras, build-system requirements and dependency groups. Groups are visited once without expanding includes. The TOML parser accepts at most 131,072 characters. Dynamic declarations and Poetry-specific dependency tables are reported as incomplete. Other tool-specific tables are outside coverage. These entries describe possible requirements, not an installed environment.
-
-## Optional OSV advisory checks
-
-Local scans and previews are offline. A GitHub preview downloads a fresh snapshot without querying OSV. Replace the example path with the local folder you want to inspect. Start by reviewing the exact versions available for lookup.
-
-~~~powershell
-$target = 'F:\Path\To\Repository'
-.\.venv\Scripts\python.exe -I sentry.py scan $target --osv-preview
-~~~
-
-Choose only public packages whose names and versions you are willing to disclose. Sentry cannot determine whether an internal package shares a name with a public package. Private coordinates can appear in your local preview. Never paste a command supplied by a repository.
-
-The example below works only when the preview contains both example coordinates. Replace them with your selections. Repeat --osv for up to 50 entries. The complete selection is checked against a fresh scan before any request. An unknown label cancels the request. No wildcard or automatic approval is supported.
-
-~~~powershell
-.\.venv\Scripts\python.exe -I sentry.py scan $target --osv 'PyPI:jinja2@2.4.1' --osv 'npm:lodash@4.17.20' --format json
-~~~
-
-**What leaves your machine** — Sentry sends each selected ecosystem, package name and exact version to [OSV querybatch](https://google.github.io/osv.dev/post-v1-querybatch/) over HTTPS. Additional pages use OSV-issued page tokens. OSV can see normal connection metadata such as your IP address. No source files, paths, credentials, markers, registry URLs or manifests are included. Selected names can remain in shell history.
-
-### Reading schema 1.1
-
-| Dependency status | Meaning |
-|---|---|
-| unresolved | No supported exact version, so no request for this entry |
-| unchecked | Exact version not selected or outside supported coordinate syntax |
-| matched | OSV returned advisory IDs for this package version |
-| no_known_match | OSV completed the query and reported no known matches |
-| lookup_failed | Incomplete, malformed, unavailable or over-limit response |
-
-The offline preview is in osv_preview. For selected rows, osv_key points to an entry in osv.results. Matching rows share the full advisory ID list. OSV001 groups each coordinate by manifest path and includes up to three references. Its informational label means advisory severity was not retrieved. Verify package origin, applicability and actual usage before taking action. A match does not prove installation or exploitability.
-
-The online step follows the local scan and has its own cooperative 15-second budget, five-second socket timeout, three-page cap, 1 MiB response limit per page and 500 IDs per coordinate. Redirects are rejected. A failed lookup or truncated findings list causes partial status and exit 1 while preserving local results. Check osv.omitted_findings if the findings limit was reached. Invalid selections return exit 2. Local coverage.duration_ms excludes online time.
-
-## Build and validate the Windows x64 sidecar
-
-Use the trusted checkout and virtual environment prepared above. The following commands build an unsigned development executable and check it against the source CLI.
-
-~~~powershell
-.\.venv\Scripts\python.exe -I -m pip install --only-binary=:all: "pyinstaller==6.22.3"
-.\.venv\Scripts\python.exe -I -B tools\build_sidecar.py
-.\.venv\Scripts\python.exe -I -B tools\validate_sidecar.py
-.\dist\sentry-engine-x86_64-pc-windows-msvc.exe github https://github.com/octocat/Hello-World
-~~~
-
-The [Tauri v2 sidecar convention](https://v2.tauri.app/develop/sidecar/) uses a target-specific build filename. The harness copies just this file as sentry-engine.exe into a temporary directory, restricts PATH, checks all parser grammars, compares JSON excluding elapsed time, and tests exit codes 0, 1 and 2. PyInstaller unpacks its trusted runtime temporarily. The internal parser child launches the same executable with one fixed worker switch and exchanges data via pipes.
-
-## Windows desktop · Phase 3
-
-Use **Sentry-Setup-x64.exe** for a per-user Windows installation. The desktop needs the Microsoft Edge WebView2 runtime. The installer can contact Microsoft if that runtime is missing. This private build is unsigned.
-
-For portable use, extract the **entire** Sentry-windows-x64.zip into a trusted location separate from the repositories being inspected. Open Sentry.exe as a normal user. Keep the engine and any loader DLL beside it. Moving Sentry.exe alone will break scanning.
-
-Choose **Local folder** or enter a public repository under **GitHub URL**. Adjust the limits before starting. A partial scan means coverage or analysis was incomplete. Check the Skipped tab and any stop reason. The Dependencies tab offers an optional rescan for selected exact package versions. This contacts OSV and downloads the default branch again for GitHub scans. The snapshot may have changed.
-
-Reports live in memory. Settings persist in the local WebView profile. History is off by default. Enabling it stores the last 20 summaries in plain text in `%LOCALAPPDATA%\dev.sentry.inspector\history.sqlite3`. This includes full target paths or public URLs, dates, status and counts. Disabling saves leaves existing entries in place. Clear them from History. Reusing a target fills the form without automatically starting a new scan.
-
-### Build from this trusted checkout
-
-Use PowerShell 7.4+, Node.js 24, Rust stable for Windows x64 and a matching native C/C++ toolchain. The standard Windows setup uses Visual Studio C++ Build Tools with the Windows SDK. Build and validate the Python sidecar above first. Use a trusted toolchain and the checked-in lockfiles.
-
-~~~powershell
-npm --prefix desktop ci
-.\tools\build_desktop.ps1 -Installer
-~~~
-
-The script runs frontend and native tests, builds the embedded Tauri interface, verifies the copied engine hash and writes `dist\Sentry-windows-x64.zip`. With `-Installer` it also uses Tauri's NSIS bundler to produce `dist\Sentry-Setup-x64.exe`. The first installer build may download the packaging tools. There is no separate web server. On a GNU toolchain, use a resource compiler that handles spaces in paths and a linker that preserves Tauri's Common Controls v6 manifest. The sidecar is an independent process. The target suffix is used for Tauri packaging.
-
-The native bridge accepts a folder selection, rule listing, bounded scan requests, cancellation by scan ID and local history actions. It exposes no shell command or general file access to the interface. A report over 32 MiB is rejected. Scan time limits remain cooperative. Installer signing, third-party notices for public redistribution and validation on clean Windows 10 and 11 machines remain open.
-
-### Stopping an inspection
-
-Select **Cancel scan** during startup, analysis, download or advisory lookup. Sentry stops the Windows job containing this scan's launcher, engine and parser, then removes the private temporary directory. An accepted cancellation discards the pending report and skips the history write. Earlier reports remain available. A request that arrives after the engine has finalized its result cannot undo it. Cancellation also cannot retract requests already sent to GitHub or OSV.
-
-Wait for confirmation before closing the window. Unexpected desktop termination closes the job handle but can leave temporary files behind.
-
-### Desktop integration tests
-
-From an interactive Windows session, run `.\tools\test_desktop.ps1` after building the portable ZIP. This offline test extracts a fresh copy, drives the native controls, cancels an inspection while a syntax worker is running, verifies cleanup and rescans synthetic fixtures. It needs Windows accessibility support and a usable WebView2 runtime.
-
-Run `.\tools\test_desktop.ps1 -Installer` with 7-Zip on PATH or provide the absolute path to 7z.exe using `-SevenZip`. It checks the extracted files against the release build and runs the same desktop scenarios. This test leaves installed applications and shortcuts alone. Test installation, upgrade and uninstallation on clean Windows machines before distribution.
-
-If a large scan stops at the time limit, open **Scan limits**, increase **Time (seconds)** and rescan. Files beyond the stop point have unknown coverage.
+Sentry's original code and documentation are © 2026 felraine-dev and licensed under the [MIT License](LICENSE). Third-party components keep their [own licenses](release/README.md).

@@ -28,7 +28,10 @@ impl Job {
         // SAFETY: the successful creation transferred a unique handle to us.
         let job = Self(unsafe { OwnedHandle::from_raw_handle(raw) });
         let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        limits.BasicLimitInformation.LimitFlags =
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_JOB_MEMORY;
+        // Combined commit limit for the scanner, packaging runtime and parser.
+        limits.JobMemoryLimit = 1536 * 1024 * 1024;
         // SAFETY: matching information class, size and live input buffer.
         checked(unsafe {
             SetInformationJobObject(
@@ -49,6 +52,22 @@ impl Job {
     pub fn terminate(&self) -> io::Result<()> {
         // SAFETY: the handle is live and refers only to this scan's private job.
         checked(unsafe { TerminateJobObject(self.0.as_raw_handle(), 130) })
+    }
+
+    #[cfg(all(test, feature = "packaged-benchmark"))]
+    pub fn peak_commit_bytes(&self) -> io::Result<usize> {
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        // SAFETY: the handle and matching output structure live through the query.
+        checked(unsafe {
+            QueryInformationJobObject(
+                self.0.as_raw_handle(),
+                JobObjectExtendedLimitInformation,
+                (&raw mut limits).cast(),
+                size_of_val(&limits) as u32,
+                null_mut(),
+            )
+        })?;
+        Ok(limits.PeakJobMemoryUsed)
     }
 
     pub fn active(&self) -> io::Result<u32> {

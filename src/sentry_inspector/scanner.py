@@ -1,40 +1,19 @@
 """Inventory and report orchestration. The public API is scan(path, limits)."""
 from collections import Counter
 from contextlib import closing
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 import stat
 from time import monotonic
 
-from packaging.utils import canonicalize_name
-
 from . import filesystem as fs
-from .archive import index_archive, read_member
 from .classify import classify, shebang_language
+from .limits import Limits, PROFILES
 from .rules import BY_ID, inspect_text, redact_path
 from .syntax import SyntaxWorker
 
 WARNING = "Findings are review signals. Zero findings cannot establish repository safety."
 SCHEMA_VERSION = "1.1"
-
-
-@dataclass(frozen=True)
-class Limits:
-    max_files: int = 20000
-    max_entries: int = 30000
-    max_file_bytes: int = 1048576
-    max_total_bytes: int = 67108864
-    max_download_bytes: int = 32 * 1024 * 1024
-    max_extracted_bytes: int = 64 * 1024 * 1024
-    max_zip_ratio: int = 200
-    max_depth: int = 32
-    max_seconds: int = 30
-    max_dependencies: int = 10000
-    max_findings: int = 2000
-
-    def __post_init__(self):
-        for value in asdict(self).values():
-            if type(value) is not int or not 1 <= value <= 2**31 - 1:
-                raise ValueError("Limits must be positive 32-bit integers.")
+EXCLUDED = frozenset({"node_modules", ".venv", "__pycache__", "dist", "build", "target", "vendor"})
 
 
 class StopScan(Exception):
@@ -42,9 +21,15 @@ class StopScan(Exception):
 
 
 class _Scan:
-    def __init__(self, limits, *, start=None, progress=None):
+    def __init__(self, limits, *, start=None, progress=None, sink=None, exclude_generated=False):
         self.limits = limits
         self.progress = progress
+        self.sink = sink
+        self.exclude_generated = exclude_generated
+        self.file_count = 0
+        self.skip_counts = Counter()
+        self.extensions = Counter()
+        self.languages = Counter()
         self.start = monotonic() if start is None else start
         self.syntax = SyntaxWorker(self.start + limits.max_seconds)
         self.files = []
@@ -52,6 +37,7 @@ class _Scan:
         self.findings = []
         self.skipped = []
         self.directories = self.entries = self.analyzed = self.bytes_read = 0
+        self.snapshot_files = None
         self.current = "."
 
     def check_time(self):
@@ -59,7 +45,12 @@ class _Scan:
             raise StopScan("time_limit")
 
     def skip(self, reason, path=None):
-        self.skipped.append(dict(path=path or self.current, reason=reason))
+        self.skip_counts[reason] += 1
+        row = dict(path=redact_path(path or self.current), reason=reason)
+        if self.sink:
+            self.sink("S", row)
+        else:
+            self.skipped.append(row)
 
     def emit(self, rule, line, evidence, *, end=None, source="sentry.builtin"):
         if len(self.findings) >= self.limits.max_findings:
@@ -75,6 +66,7 @@ class _Scan:
             raise StopScan("dependency_limit")
         display_name = redact_path(name)
         if ecosystem == "PyPI" and display_name == name:
+            from packaging.utils import canonicalize_name
             display_name = canonicalize_name(name)
         row = dict(
             ecosystem=ecosystem, name=display_name, version=version, kind=kind,
@@ -90,12 +82,35 @@ class _Scan:
         self.check_time()
 
     def inspect(self, size, read, *, hard_link=False):
-        if len(self.files) >= self.limits.max_files:
+        if self.file_count >= self.limits.max_files:
             raise StopScan("file_limit")
         item = classify(self.current, size)
-        self.files.append(item)
-        if self.progress and (len(self.files) == 1 or len(self.files) % 25 == 0):
-            self.progress("inspecting", len(self.files))
+        self.file_count += 1
+        interval = 250 if self.file_count > 1000 else 25
+        if self.progress and (self.file_count == 1 or self.file_count % interval == 0):
+            self.progress("inspecting", self.file_count)
+        try:
+            self.inspect_content(item, size, read, hard_link)
+        finally:
+            item["path"] = redact_path(self.current)
+            # A dotted credential can become a suffix without its matching
+            # assignment prefix. Only display a suffix still present after redaction.
+            ext = item["extension"]
+            if item["path"] != self.current and not item["path"].lower().endswith(ext):
+                ext = "[credential redacted]"
+            ext = item["extension"] = redact_path(ext)
+            # Keep adversarial unique suffixes from dominating the summary.
+            if len(self.extensions) >= 10_000 and ext not in self.extensions:
+                ext = "[other]"
+            self.extensions[ext] += 1
+            if item["language"]:
+                self.languages[item["language"]] += 1
+            if self.sink:
+                self.sink("F", item)
+            else:
+                self.files.append(item)
+
+    def inspect_content(self, item, size, read, hard_link):
         if "executable" in item["roles"]:
             rule = BY_ID["BIN001"]
             self.emit(rule, None, rule.evidence)
@@ -146,6 +161,8 @@ class _Scan:
         self.directories += 1
         if name.lower() == ".git":
             raise fs.Rejected("git_metadata")
+        if self.exclude_generated and name.lower() in EXCLUDED:
+            raise fs.Rejected("excluded_directory")
         if len(parts) >= self.limits.max_depth:
             raise fs.Rejected("depth_limit")
         if info.st_ino in visited:
@@ -190,11 +207,26 @@ class _Scan:
             self.walk(directory, info)
 
     def snapshot(self, stream):
-        members, self.directories = index_archive(stream, self.limits, self.check_time)
+        from .archive import index_archive, read_member
+
+        members, self.directories = index_archive(stream, self.limits, self.check_time, self.progress)
+        self.snapshot_files = len(members)
         self.entries = self.directories + len(members)
+        if self.progress and not self.exclude_generated:
+            self.progress("indexed", self.snapshot_files)
+        excluded = set()
         for member in members:
             self.current = member.path
             self.check_time()
+            if self.exclude_generated:
+                parts = member.path.split("/")
+                index = next((i for i, name in enumerate(parts[:-1]) if name.lower() in EXCLUDED), None)
+                if index is not None:
+                    directory = "/".join(parts[:index + 1])
+                    if directory not in excluded:
+                        self.skip("excluded_directory", directory)
+                        excluded.add(directory)
+                    continue
 
             def read(entry=member):
                 data = read_member(stream, entry, self.check_time)
@@ -213,32 +245,32 @@ class _Scan:
             self.skip(stopped)
         finally:
             self.syntax.close()
-        for rows in (self.files, self.findings, self.skipped):
-            for row in rows:
-                row["path"] = redact_path(row["path"])
-        for item in self.files:
-            item["extension"] = redact_path(item["extension"])
+        for row in self.findings:
+            row["path"] = redact_path(row["path"])
         inventory = dict(
             files=self.files,
-            extensions=dict(Counter(f["extension"] for f in self.files)),
-            languages=dict(Counter(f["language"] for f in self.files if f["language"])),
+            extensions=dict(self.extensions),
+            languages=dict(self.languages),
         )
         coverage = dict(
-            entries_seen=self.entries, files_found=len(self.files),
+            entries_seen=self.entries, files_found=self.file_count,
             directories_found=self.directories, text_files_analyzed=self.analyzed,
-            bytes_read=self.bytes_read, skipped_entries=len(self.skipped),
+            bytes_read=self.bytes_read, skipped_entries=self.skip_counts.total(),
+            skip_counts=dict(self.skip_counts), exclude_generated=self.exclude_generated,
             stopped_reason=stopped, duration_ms=round((monotonic() - self.start) * 1000, 2),
         )
-        return dict(schema_version=SCHEMA_VERSION, status="partial" if self.skipped else "complete",
+        if self.snapshot_files is not None:
+            coverage["snapshot_files"] = self.snapshot_files
+        return dict(schema_version=SCHEMA_VERSION, status="partial" if self.skip_counts else "complete",
                     warning=WARNING, limits=asdict(self.limits), coverage=coverage,
                     dependencies=self.dependencies, inventory=inventory, skipped=self.skipped, findings=self.findings)
 
 
-def scan(path, limits=Limits(), *, progress=None):
-    scanner = _Scan(limits, progress=progress)
+def scan(path, limits=Limits(), *, progress=None, sink=None, exclude_generated=False):
+    scanner = _Scan(limits, progress=progress, sink=sink, exclude_generated=exclude_generated)
     return scanner.run(scanner.local, path)
 
 
-def scan_snapshot(stream, limits, *, start=None, progress=None):
-    scanner = _Scan(limits, start=start, progress=progress)
+def scan_snapshot(stream, limits, *, start=None, progress=None, sink=None, exclude_generated=False):
+    scanner = _Scan(limits, start=start, progress=progress, sink=sink, exclude_generated=exclude_generated)
     return scanner.run(scanner.snapshot, stream)

@@ -1,7 +1,13 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
+mod details;
 mod engine;
+mod export;
 mod history;
 mod job;
+mod report;
+mod scan_temp;
+
+const MAX_ENTRIES: u32 = 1_050_000;
 
 #[tauri::command]
 async fn choose_folder() -> Option<String> {
@@ -19,11 +25,18 @@ fn main() {
         std::process::exit(engine::scan_host());
     }
     tauri::Builder::default()
+        .setup(|_| {
+            tauri::async_runtime::spawn_blocking(scan_temp::recover);
+            Ok(())
+        })
+        .manage(export::Reports::default())
         .invoke_handler(tauri::generate_handler![
             choose_folder,
             engine::rules,
             engine::inspect,
             engine::cancel_scan,
+            export::export_report,
+            export::report_page,
             history::history,
             history::clear_history
         ])
