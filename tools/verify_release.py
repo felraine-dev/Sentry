@@ -43,9 +43,39 @@ API_CONTRACTS = {"api-ms-win-" + name + ".dll" for name in (
 ).split()}
 
 
+def check_desktop_policy(config, native):
+    """Flag changes to the reviewed WebView boundary before Windows packaging."""
+    app = config["app"]
+    windows = app.get("windows", [])
+    require(config["build"].get("frontendDist") == "../dist" and len(windows) == 1
+            and windows[0].get("url", "index.html") == "index.html"
+            and not any(app.get(key) for key in ("withGlobalTauri", "with-global-tauri")),
+            "Review desktop content origin and global APIs")
+    # By default Tauri picks up capability files even without a config entry.
+    # Platform overrides must also be reviewed before relying on the base JSON.
+    require(not any((native / "capabilities").rglob("*"))
+            and not any((native / name).exists() for name in
+                        ("tauri.windows.conf.json", "tauri.windows.conf.json5", "Tauri.windows.toml")),
+            "Review Tauri capabilities or Windows configuration overrides")
+    security = app.get("security", {})
+    require(isinstance(security, dict) and set(security) == {"csp"}
+            and isinstance(security["csp"], str), "Review Tauri security settings")
+    # Accept reordered directives and whitespace, never duplicate directives.
+    directives = [" ".join(item.split()) for item in security["csp"].split(";") if item.strip()]
+    expected = {
+        "default-src 'none'", "script-src 'self'", "connect-src ipc: http://ipc.localhost",
+        "style-src 'self'", "img-src 'self' data:", "font-src 'self'", "base-uri 'none'",
+        "form-action 'none'", "object-src 'none'",
+    }
+    require(len(directives) == len(expected) and set(directives) == expected,
+            "Review desktop Content Security Policy")
+    print("PASS Local desktop content, reviewed CSP and Tauri capability configuration")
+
+
 def check_version():
     project = tomllib.loads(read(ROOT / "pyproject.toml"))["project"]
     tauri = json.loads(read(NATIVE / "tauri.conf.json"))
+    check_desktop_policy(tauri, NATIVE)
     cargo = tomllib.loads(read(NATIVE / "Cargo.toml"))["package"]
     frontend = json.loads(read(ROOT / "desktop/package.json"))
     npm_lock = json.loads(read(ROOT / "desktop/package-lock.json"))

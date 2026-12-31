@@ -12,6 +12,44 @@ runtime_binaries = run_path(str(TOOLS / "build_sidecar.py"))["runtime_binaries"]
 notices = run_path(str(TOOLS / "release_notices.py"))
 
 
+@pytest.mark.parametrize("change", [
+    "remote_window", "global_api", "remote_assets", "extra_window", "weaker_csp",
+    "duplicate_directive", "missing_csp", "inline_permissions", "capability_file", "override",
+])
+def test_desktop_security_changes_require_review(tmp_path, monkeypatch, change):
+    monkeypatch.syspath_prepend(str(TOOLS))
+    import verify_release as release
+
+    config = json.loads(release.read(release.NATIVE / "tauri.conf.json"))
+    app = config["app"]
+    security = app["security"]
+    security["csp"] = ";\n  ".join(reversed(security["csp"].split(";"))) + ";"
+    release.check_desktop_policy(config, tmp_path)
+    if change == "remote_window":
+        app["windows"][0]["url"] = "https://example.invalid"
+    elif change == "global_api":
+        app["withGlobalTauri"] = True
+    elif change == "remote_assets":
+        config["build"]["frontendDist"] = "https://example.invalid"
+    elif change == "extra_window":
+        app["windows"].append({"label": "extra"})
+    elif change == "weaker_csp":
+        security["csp"] = security["csp"].replace("script-src 'self'", "script-src *")
+    elif change == "duplicate_directive":
+        security["csp"] += "script-src 'self'"
+    elif change == "missing_csp":
+        del security["csp"]
+    elif change == "inline_permissions":
+        security["capabilities"] = ["extra"]
+    elif change == "capability_file":
+        (tmp_path / "capabilities").mkdir()
+        (tmp_path / "capabilities/test.json").write_text("{}")
+    elif change == "override":
+        (tmp_path / "tauri.windows.conf.json").write_text("{}")
+    with pytest.raises(ValueError, match="Review"):
+        release.check_desktop_policy(config, tmp_path)
+
+
 def test_native_sources(tmp_path):
     python = tmp_path / "Python"
     packages = tmp_path / "packages"
