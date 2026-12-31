@@ -381,27 +381,12 @@ function Test-StartupRecovery {
     Write-Output 'PASS Restart recovered two interrupted scans, respected a junction and protected unmarked files'
 }
 
-function Get-ExpectedPayloadHash([string]$Path) {
-    if ((Split-Path -Leaf $Path) -ne 'Sentry.exe') {
-        return (Get-FileHash -LiteralPath $Path).Hash
-    }
-    # Tauri stamps the NSIS bundle type during packaging and restores the
-    # original executable afterwards. Reproduce only that exact change in
-    # memory so the hash still verifies every byte of the extracted file.
-    $bytes = [IO.File]::ReadAllBytes($Path)
-    $marker = '__TAURI_BUNDLE_TYPE_VAR_UNK'
-    $view = [Text.Encoding]::Latin1.GetString($bytes)
-    $offset = $view.IndexOf($marker, [StringComparison]::Ordinal)
-    if ($offset -lt 0 -or $offset -ne $view.LastIndexOf($marker, [StringComparison]::Ordinal)) {
-        throw 'Expected one Tauri bundle marker in the unbundled application'
-    }
-    [Text.Encoding]::ASCII.GetBytes('NSS').CopyTo($bytes, ($offset + $marker.Length - 3))
-    return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
-}
+. "$PSScriptRoot\desktop_payload.ps1"
 
 try {
     New-Item -ItemType Directory -Path $run,$app,$temp,$slow,$small,$partial | Out-Null
     if ($LifecycleId) {
+        $layout = 'Installed'
         # Reuse the verified installation owned by test_installer.ps1. The
         # desktop suite still owns and removes only its own fixtures.
         if ($Installer) { throw 'Select only one package to test' }
@@ -412,23 +397,18 @@ try {
             throw 'Expected a registered lifecycle test installation'
         }
     } elseif ($Installer) {
+        $layout = 'Installer'
+        Assert-TestPackage "$root\dist\Sentry-Setup-x64.exe"
         # Verify the installer payload without changing this account's installation or registry.
         & $SevenZip x "$root\dist\Sentry-Setup-x64.exe" "-o$app" Sentry.exe sentry-engine.exe WebView2Loader.dll LICENSE.txt Inter-LICENSE.txt 'THIRD-PARTY-*' 'sentry-runtime\*' | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Installer extraction failed' }
-    }
-    if ($Installer -or $LifecycleId) {
-        $payload = @('Sentry.exe','sentry-engine.exe','Inter-LICENSE.txt')
-        $release = Join-Path $root 'desktop\src-tauri\target\release'
-        if (Test-Path -LiteralPath "$release\WebView2Loader.dll") { $payload += 'WebView2Loader.dll' }
-        foreach ($file in $payload) {
-            if ((Get-FileHash -LiteralPath "$app\$file").Hash -ne (Get-ExpectedPayloadHash "$release\$file")) {
-                throw "Unexpected installer content for $file"
-            }
-        }
-        Write-Output 'PASS Installer contents match the release build'
     } else {
+        $layout = 'Portable'
+        Assert-TestPackage "$root\dist\Sentry-windows-x64.zip"
         Expand-Archive -LiteralPath "$root\dist\Sentry-windows-x64.zip" -DestinationPath $app
     }
+    Assert-DesktopPayload $app "$root\desktop\src-tauri\target\release" $layout
+    Write-Output "PASS $layout executable payload matches the release build"
     if ((Get-FileHash -LiteralPath "$app\LICENSE.txt").Hash -ne (Get-FileHash -LiteralPath "$root\LICENSE").Hash) {
         throw 'Sentry license mismatch'
     }
