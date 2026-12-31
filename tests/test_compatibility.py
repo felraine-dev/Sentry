@@ -12,6 +12,20 @@ def kit(monkeypatch):
     return prepare_compatibility
 
 
+@pytest.mark.parametrize(("version", "accepted"), [
+    ("3.50.2", False), ("3.53.99", False), ("3.9.0", False),
+    ("3.54.0", True), ("3.54.0.1", True), ("3.100.0", True), ("3.54.0-rc1", False),
+])
+def test_review_bundled_sqlite_version(kit, version, accepted):
+    notices = f"Component list\nSQLite {version} (bundled)\nOther notices\n"
+    assert kit.check_bundled_sqlite(notices) is accepted
+
+
+def test_missing_or_conflicting_sqlite_version_blocks_release(kit):
+    assert not kit.check_bundled_sqlite("SQLite 3.54.0 (system)\n")
+    assert not kit.check_bundled_sqlite("SQLite 3.50.2 (bundled)\nSQLite 3.54.0 (bundled)\n")
+
+
 def write_matrix(folder, manifest):
     for target, build in (("Windows10", 19045), ("Windows11", 26100)):
         for layout in ("installed", "portable"):

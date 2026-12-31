@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from verify_release import (DIST, PORTABLE, ROOT, SETUP, digest, package_hashes, portable_files,
+from verify_release import (DIST, NOTICE, PORTABLE, ROOT, SETUP, digest, package_hashes, portable_files,
                             read, require, setup_files, verify_unsigned)
 
 RUNNER = "test_windows.ps1"
@@ -18,6 +18,22 @@ RUNNER = "test_windows.ps1"
 UNSIGNED_BETA_VERSION = "0.2.0"
 MATRIX = {(os_name, layout) for os_name in ("Windows10", "Windows11")
           for layout in ("portable", "installed")}
+
+
+def check_bundled_sqlite(notices):
+    """Check the SQLite version from the verified Windows notice inventory."""
+    # The notice generator reads sqlite3.h from the Windows Cargo dependency.
+    # RUSTSEC-2026-0459 applies to our bundled build, not a system DLL.
+    entries = re.findall(r"^SQLite (.+) \(bundled\)$", notices, re.M)
+    if len(entries) != 1 or not re.fullmatch(r"[0-9]{1,5}(\.[0-9]{1,5}){2,3}", entries[0]):
+        print("HOLD Review the bundled SQLite version in the verified notices.")
+        return False
+    version = entries[0]
+    if tuple(map(int, version.split("."))) < (3, 54, 0):
+        print(f"HOLD Bundled SQLite {version} requires an update for RUSTSEC-2026-0459 (3.54.0 or later).")
+        return False
+    print(f"PASS Bundled SQLite {version} meets the RUSTSEC-2026-0459 version requirement.")
+    return True
 
 
 def unique_fields(pairs):
@@ -144,7 +160,10 @@ def build_kit(seven, signed, check=False):
             if not signed and version == UNSIGNED_BETA_VERSION:
                 check_beta_notes(manifest, read(ROOT / "RELEASE_NOTES.md"))
                 print("PASS Unsigned beta disclosure and both release note checksums")
-            return check_results(destination, manifest, checksum)
+            # Show both decisions so a security hold never hides missing OS tests.
+            sqlite_ok = check_bundled_sqlite(read(ROOT / "build/release" / NOTICE))
+            windows_ok = check_results(destination, manifest, checksum)
+            return sqlite_ok and windows_ok
         print("Keep the hashes independently. Kit preparation does not test an OS.")
         return True
 
@@ -155,7 +174,7 @@ if __name__ == "__main__":
     parser.add_argument("--signed", action="store_true",
                         help="use the separate signed candidate instead of the unsigned build")
     parser.add_argument("--check-results", action="store_true",
-                        help=f"require both layouts on both clean OS targets. Only {UNSIGNED_BETA_VERSION} may be unsigned")
+                        help=f"check bundled SQLite and both layouts on both clean OS targets. Only {UNSIGNED_BETA_VERSION} may be unsigned")
     args = parser.parse_args()
     if not build_kit(args.seven_zip, args.signed, args.check_results):
         sys.exit(1)
