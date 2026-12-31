@@ -13,13 +13,10 @@ import {
   LockKeyhole,
   FileCheck2,
   CircleHelp,
-  ShieldCheck,
   RefreshCw,
   Trash2,
   LoaderCircle,
-  Clock3,
   X,
-  HardDrive,
 } from "lucide-react";
 import "@fontsource-variable/inter";
 import { version as appVersion } from "../package.json";
@@ -138,7 +135,10 @@ function Running({
   }, []);
   return (
     <section className="panel running">
-      <LoaderCircle className="spin" size={40} />
+      <div className="scanStamp" aria-hidden="true">
+        <img src={mark} alt="" />
+        <LoaderCircle className="spin" />
+      </div>
       <h1 role="status">
         {stopping
           ? "Stopping scan…"
@@ -156,8 +156,8 @@ function Running({
               } as Record<string, string>
             )[progress.stage] || "Scanning"}
       </h1>
-      <p>{safeText(title(target))}</p>
-      <p>
+      <p className="scanPath">{safeText(title(target))}</p>
+      <p className="scanTime">
         {detail && detail + " · "}
         {seconds}s elapsed
       </p>
@@ -310,8 +310,8 @@ function App() {
   }
   const recent = (all: boolean) => (
     <>
-      <div className="sectionTitle">
-        <h2>{all ? "Scan history" : "Recent scans"}</h2>
+      <div className={all ? "historyTitle row" : "sectionTitle"}>
+        {all ? <h1 className="grow">Scan history</h1> : <h2>Recent scans</h2>}
         {!all && records.length > 0 && (
           <button className="link" onClick={() => navigate("History")}>
             View all <ArrowRight />
@@ -361,11 +361,11 @@ function App() {
               <p>
                 {settings.history
                   ? "Your next scan summary will appear here."
-                  : "Enable local history to keep recent scan summaries on this device."}
+                  : "Save up to 20 scan summaries on this device."}
               </p>
             </div>
             {!settings.history && (
-              <button className="outline" onClick={() => navigate("Settings")}>
+              <button className="link" onClick={() => navigate("Settings")}>
                 Manage history <ChevronRight />
               </button>
             )}
@@ -403,21 +403,27 @@ function App() {
       <aside>
         <div className="brand">
           <img src={mark} alt="" />
-          Sentry
+          <span>Sentry</span>
         </div>
-        <nav>
+        <nav aria-label="Sentry">
           {(Object.keys(navigation) as Page[]).map((key) => {
             if (key === "Scan results" && !result) return null;
             const Icon = navigation[key];
             return (
               <button
                 key={key}
+                aria-label={key}
                 aria-current={page === key ? "page" : undefined}
                 disabled={!!progress}
                 onClick={() => navigate(key)}
               >
                 <Icon />
                 {key}
+                {key === "Detection rules" && rules.length > 0 && (
+                  <span className="ruleCount" aria-hidden="true">
+                    {rules.length}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -431,13 +437,9 @@ function App() {
         </div>
       </aside>
       <main>
-        <div className="topbar">
-          <span>Workspace</span>
-          <ChevronRight />
-          <strong>{progress ? "Scanning" : page}</strong>
-          <div className="grow" />
-          <HardDrive /> Local engine
-        </div>
+        {!progress && (page === "New scan" || page === "About") && (
+          <Hero title={page === "New scan" ? page : "About Sentry"} />
+        )}
         <div className="content">
           {cancelled && (
             <div className="row cancelled" role="status">
@@ -469,10 +471,12 @@ function App() {
             />
           ) : page === "New scan" ? (
             <>
-              <Hero />
-              <section className="panel setup">
-                <h2>New scan</h2>
-                <div className="tabs">
+              <section className="setup" aria-label="Scan configuration">
+                <div
+                  className="tabs sourceTabs"
+                  role="group"
+                  aria-label="Repository source"
+                >
                   {(["scan", "github"] as const).map((mode) => (
                     <button
                       key={mode}
@@ -518,7 +522,7 @@ function App() {
                         }
                         placeholder={
                           local
-                            ? "Choose a repository folder…"
+                            ? "Choose a folder or paste its full path"
                             : "https://github.com/owner/repository"
                         }
                       />
@@ -533,7 +537,7 @@ function App() {
                       )}
                     </div>
                     <button
-                      className="primary"
+                      className="primary startScan"
                       disabled={!valid(target) || !inRange || ready !== "Ready"}
                     >
                       Start scan <ArrowRight />
@@ -546,27 +550,32 @@ function App() {
                         : "Use the HTTPS URL of a public GitHub repository."}
                     </p>
                   )}
+                  <div className="privacy">
+                    <LockKeyhole />
+                    {local
+                      ? "Local scans run offline. Your files stay on this device."
+                      : "GitHub receives the repository name and your IP address. Analysis runs locally."}
+                  </div>
                   <Profiles
                     settings={settings}
                     change={configure}
                     local={local}
+                    controls={
+                      <div className="options">
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          onClick={() => expand(!expanded)}
+                        >
+                          <SlidersHorizontal />
+                          Scan limits
+                          <ChevronRight
+                            className={expanded ? "rotate-90" : ""}
+                          />
+                        </button>
+                      </div>
+                    }
                   />
-                  <div className="options">
-                    <button
-                      type="button"
-                      aria-expanded={expanded}
-                      onClick={() => expand(!expanded)}
-                    >
-                      <SlidersHorizontal />
-                      Scan limits
-                      <ChevronRight className={expanded ? "rotate-90" : ""} />
-                    </button>
-                    <span>
-                      <Clock3 />
-                      {!local && settings.downloadSeconds + "s download · "}
-                      {settings.seconds}s analysis
-                    </span>
-                  </div>
                   {expanded && (
                     <Limits settings={settings} change={configure} />
                   )}
@@ -577,12 +586,6 @@ function App() {
                     </p>
                   )}
                 </form>
-                <div className="privacy">
-                  <LockKeyhole />
-                  {local
-                    ? "Local analysis only. Repository code stays on your device."
-                    : "GitHub receives the repository name and your IP address. Analysis runs locally."}
-                </div>
               </section>
               {recent(false)}
             </>
@@ -640,14 +643,12 @@ function App() {
             </>
           ) : page === "About" ? (
             <>
-              <Hero />
-              <section className="panel block">
-                <h2>
-                  <ShieldCheck /> About Sentry
-                </h2>
+              <section className="about block panel">
+                <h2>Sentry Desktop · v{appVersion}</h2>
                 <p>
-                  Sentry is a static repository inspector. It reads files
-                  without executing repository code or installing packages.
+                  Inspect a local folder or a public GitHub snapshot before you
+                  run it. Sentry reads files without executing repository code
+                  or installing packages.
                 </p>
                 <p>
                   Findings are signals for review. Check the evidence, severity
@@ -656,8 +657,8 @@ function App() {
                 </p>
                 <p>
                   GitHub scans download a public default branch snapshot.
-                  Advisory checks are optional and send only the package
-                  coordinates you select to OSV.
+                  Optional advisory checks share the package names, ecosystems
+                  and exact versions you select with OSV.
                 </p>
               </section>
             </>

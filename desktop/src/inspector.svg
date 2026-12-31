@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 790 216" fill="none">
+  <defs>
+    <pattern id="dots" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(20)">
+      <circle r="1.45" cx="3" cy="3" fill="#081325"/>
+    </pattern>
+    <pattern id="ink" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(24)">
+      <circle r="1" cx="2" cy="2" fill="#76b5ff"/>
+    </pattern>
+    <pattern id="hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+      <path d="M0 0V4" stroke="#091529" stroke-width="1.5"/>
+    </pattern>
+    <path id="rim" d="M0 -83 75 -55V-6Q75 46 0 90Q-75 46 -75 -6V-55Z"/>
+    <path id="letter" d="M-22 -40H42L24 -21H-19V-10H24L37 3V24L20 41H-42L-23 21H17V10H-23L-37 -4V-25Z"/>
+  </defs>
+
+  <!-- Ink, overprint and speed lines. Every shape stays inside this illustration. -->
+  <path fill="#10223e" d="M34 216 455 0H790V216Z"/>
+  <path fill="url(#ink)" opacity=".22" d="M0 216 412 0H588L233 216Z"/>
+  <path fill="#173769" d="M110 216 511 0H790V216Z"/>
+  <path fill="#2454a6" d="M220 216 517 15 478 27 526 0H790V216Z"/>
+  <path fill="#3674c4" d="M303 216 572 0H790V216Z"/>
+  <path fill="url(#dots)" opacity=".45" d="M192 216 557 0H699L424 216Z"/>
+  <path fill="#0d1b32" d="M161 216 605 0H627L213 216ZM259 216 504 96 323 216Z"/>
+  <path fill="#ffd065" d="M287 216 650 0H790V216Z"/>
+  <path fill="#f4b636" d="M360 216 716 0H790V216Z"/>
+  <path fill="url(#dots)" opacity=".36" d="M484 216 790 3V216Z"/>
+  <path fill="#0a1931" d="M406 216 790 41V216Z"/>
+  <path fill="#163569" d="M544 216 790 64V216Z"/>
+  <path fill="#2454a6" d="M595 216 790 113V216Z"/>
+  <path fill="url(#dots)" opacity=".55" d="M582 216 790 98V216Z"/>
+  <path fill="#0b162a" d="M622 216 790 124V216Z"/>
+  <g fill="#448aea">
+    <path d="M84 173 392 41 285 92ZM229 100 444 0H478ZM590 211 790 83V90ZM670 216 790 154V172Z"/>
+    <path d="M170 215 442 76 344 136ZM279 48 366 0H389ZM66 203 186 144 140 170Z"/>
+  </g>
+  <path fill="#ffd76c" d="M51 216 268 116 239 133ZM210 184 379 105 300 148ZM344 61 463 0H482ZM413 216 790 34V41ZM593 198 790 91V96ZM713 64 790 19V25Z"/>
+  <path fill="#ffeab7" d="M270 216 537 65 364 170ZM438 113 655 0H671ZM697 35 748 0H768Z"/>
+  <path fill="#0a1529" d="M304 216 584 92 474 163ZM637 69 790 0H776ZM656 18 688 0H711ZM673 151 790 92V82ZM238 152 456 41 246 143Z"/>
+  <g stroke="#88beff" stroke-width="1.4">
+    <path d="m155 144 129-66m121-49 69-35M330 154l119-66m215 70 102-62m-56 91 87-47"/>
+  </g>
+
+  <!-- The S is cut from the same angular shapes as the desktop mark. -->
+  <g transform="translate(550 101) rotate(10) skewX(-7)">
+    <use href="#rim" fill="#081325" stroke="#081325" stroke-width="16" transform="translate(-11 8)"/>
+    <use href="#rim" fill="#244b89" stroke="#598edd" stroke-width="2" transform="translate(-10 7)"/>
+    <use href="#rim" fill="url(#hatch)" transform="translate(-10 7)"/>
+    <use href="#rim" fill="#d88720" stroke="#091325" stroke-width="7"/>
+    <use href="#rim" fill="#f4c542"/>
+    <path fill="#ffe496" d="M0 -83V90Q-75 46 -75 -6V-55Z"/>
+    <path fill="#fff4cc" d="M-75 -55 0 -83 75 -55 0 -77ZM-75 -55V-6Q-75 46 0 90Q-72 40 -72 -6V-53Z"/>
+    <path fill="#d88a20" d="M0 90Q75 45 75 -6V-55L70 -52V-4Q70 45 0 90Z"/>
+    <path fill="#0a162b" d="M0 -69 63 -46V-6Q63 39 0 75Q-63 39 -63 -6V-46Z"/>
+    <path fill="#152d52" d="M0 -66V70Q-61 33 -61 -6V-44Z"/>
+    <path fill="url(#ink)" opacity=".34" d="M-61 -17 -1 -53V44L-18 57Q-61 26 -61 -7Z"/>
+    <path stroke="#4474b0" stroke-width="1.5" d="M-58 -16V-42L0 -63 59 -42V-32M57 6Q50 37 0 68L-13 59"/>
+    <use href="#letter" fill="#070f1e" stroke="#070f1e" stroke-width="7" transform="translate(-3 4)"/>
+    <use href="#letter" fill="#c67a1d" transform="translate(-3 4)"/>
+    <use href="#letter" fill="#f4c542"/>
+    <path fill="#ffe598" d="M-22 -40H42L24 -21H-19V-10H-4L16 10H-23L-37 -4V-25ZM-42 41 -23 21H-3L-23 41Z"/>
+    <path fill="#fff3cf" d="M-22 -40H42L39 -37H-21L-37 -22V-25ZM-23 21H17L14 24H-25Z"/>
+  </g>
+</svg>
